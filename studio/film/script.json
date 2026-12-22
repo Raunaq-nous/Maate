@@ -1,0 +1,9 @@
+{"voice":{"bf_emma":0.55,"am_michael":0.45},"speed":0.97,"scenes":[
+{"id":"far","lead":0.8,"tail":0.7,"lines":[["Your mother lives four hundred kilometres away.",0.95,0.4],["Every evening you ask. Did you take your medicine? And every evening she says yes.",0.96]]},
+{"id":"box","lead":0.4,"tail":0.7,"lines":[["But it is a quarter to three. And the yellow box is still full.",0.93]]},
+{"id":"title","lead":0.4,"tail":0.7,"lines":[["This is Maate.",0.9]]},
+{"id":"call","lead":0.3,"tail":0.8,"lines":[["So you call. She had fallen asleep. She takes them now, while you talk.",0.94]]},
+{"id":"week","lead":0.3,"tail":0.8,"lines":[["Look at the whole week, and it is always midday. She is not careless. She naps.",0.95,0.3],["So you ask the doctor for a better time.",0.96]]},
+{"id":"paper","lead":0.4,"tail":0.8,"lines":[["The doctor writes a note. Maate reads it, all but one word. Midday, or midnight?",0.95,0.3],["It does not guess. It asks you.",0.91]]},
+{"id":"door","lead":0.4,"tail":0.8,"lines":[["And when a new doctor needs to see her papers, you open a door for one day. Then it shuts.",0.95]]},
+{"id":"end","lead":0.5,"tail":2.4,"lines":[["Maate. Closer than you think.",0.91]]}]}

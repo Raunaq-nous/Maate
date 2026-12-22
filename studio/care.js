@@ -1,0 +1,7 @@
+// Which box is late, how the week went, and what a paper really says. Plain rules only.
+import { BOX } from './data/home.js';
+export const inBox = (c, b) => c.pills.filter((p) => p[2].includes(b)); export const state = (c, taken) => BOX.map((b, i) => (!inBox(c, i).length ? 'empty' : taken[i] ? 'taken' : c.now >= b[2] + 0.5 ? 'late' : 'later'));
+export const late = (c, taken) => state(c, taken).indexOf('late'); export const next = (c, taken) => state(c, taken).indexOf('later');
+export const week = (c) => { const D = c.week.map((d) => d.filter((_, i) => inBox(c, i).length)), all = D.flat(), miss = BOX.map((_, i) => (inBox(c, i).length ? c.week.filter((d) => !d[i]).length : 0)); return { pct: Math.round((all.filter(Boolean).length / all.length) * 100), miss, worst: miss.indexOf(Math.max(...miss)), full: D.filter((d) => d.every(Boolean)).length }; };
+export const unsure = (c) => c.paper.lines.filter((l) => l[2] < 0.8); export const fits = (c) => c.paper.lines.every(([n]) => c.pills.some((p) => p[0] === n)) && c.pills.every((p) => c.paper.lines.some((l) => l[0] === p[0]));
+export const answer = (c, q) => { const w = q.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/); const S = c.ask.map((a) => [a, a[1].split(' ').filter((x) => w.includes(x)).length]).sort((a, b) => b[1] - a[1])[0]; return S[1] ? { a: S[0][2], from: S[0][3] } : { a: 'I cannot find that in the papers.', from: '' }; };

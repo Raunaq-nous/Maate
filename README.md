@@ -24,6 +24,13 @@
 
 ---
 
+## 🍵 The new front end
+
+`studio/` is a new, plain-files interface for Maate: a kitchen table with four boxes for the day, the papers, the week, family
+switches and a door that closes by itself. Run `python3 -m http.server` in this folder and open `studio/`. `node studio/check.mjs`
+tests its rules. There is a short film in `studio/film/film.mp4`. The two people in it and everything about them are invented, and
+it is not medical advice. The app in `apps/` is unchanged. Earlier screens are on the `classic-ui` branch.
+
 ## 🔗 Live Application
 
 The Next.js 15.5 App Router web application is deployed to **Vercel**:
