@@ -56,7 +56,7 @@ export function useAuth() {
         title: "Account created",
         description: "Please verify your email to continue.",
       });
-      router.push(`/verify-otp?email=${data.email}`);
+      router.push(`/verify-otp?email=${encodeURIComponent(data.email)}`);
     } catch (err: any) {
       const message = err.response?.data?.message;
       toast({

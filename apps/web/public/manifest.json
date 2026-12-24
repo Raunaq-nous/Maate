@@ -4,8 +4,8 @@
   "description": "Your family's longitudinal health vault and AI clinical companion.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#fbd9bd",
+  "theme_color": "#fbd9bd",
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -24,12 +24,22 @@
     {
       "name": "Health Records",
       "url": "/records",
-      "icons": [{ "src": "/icons/records.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/records.png",
+          "sizes": "192x192"
+        }
+      ]
     },
     {
       "name": "AI Chat",
       "url": "/chat",
-      "icons": [{ "src": "/icons/chat.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/chat.png",
+          "sizes": "192x192"
+        }
+      ]
     }
   ]
 }

@@ -3,115 +3,80 @@
 // Secure authentication with Social & Email
 // ============================================
 
-"use client";
+'use client';
 
-import Link from "next/link";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { loginSchema, LoginInput } from "@/lib/auth.schema";
-import { useAuth } from "@/hooks/use-auth";
-import { MedicalInput } from "@/components/ui/medical-input";
-import { Button } from "@/components/ui/button";
-import { HealthCard } from "@/components/ui/health-card";
-import { Chrome as Google, Apple, ArrowRight, Loader2 } from "lucide-react";
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { useAuth } from '@/hooks/use-auth';
+import { LoginInput, loginSchema } from '@/lib/auth.schema';
+import { zodResolver } from '@hookform/resolvers/zod';
+import Link from 'next/link';
+import { useForm } from 'react-hook-form';
 
 export default function LoginPage() {
   const { login, socialAuth, isLoading } = useAuth();
-  
+
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema) as any,
-    defaultValues: {
-      email: "",
-      password: "",
-      rememberMe: false,
-    }
+    defaultValues: { email: '', password: '', rememberMe: false },
   });
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="space-y-2">
-        <h2 className="text-3xl font-bold font-outfit tracking-tight text-foreground">Welcome back</h2>
-        <p className="text-muted-foreground">Please enter your credentials to access your records.</p>
-      </div>
+    <>
+      <h1 className="title">Welcome back</h1>
+      <p className="lede !text-[18px]">Please enter your credentials to access your records.</p>
 
-      <div className="grid grid-cols-2 gap-4">
-        <Button 
-          variant="outline" 
-          className="rounded-xl h-12 gap-2" 
-          onClick={() => socialAuth('google')}
-          disabled={isLoading}
-        >
-          <Google size={20} />
-          Google
-        </Button>
-        <Button 
-          variant="outline" 
-          className="rounded-xl h-12 gap-2" 
-          onClick={() => socialAuth('apple')}
-          disabled={isLoading}
-        >
-          <Apple size={20} />
-          Apple
-        </Button>
-      </div>
-
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center">
-          <span className="w-full border-t" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-background px-2 text-muted-foreground font-semibold">Or continue with email</span>
-        </div>
-      </div>
-
-      <form onSubmit={handleSubmit(login)} className="space-y-4">
-        <MedicalInput
+      <form onSubmit={handleSubmit(login)} className="mt-9 space-y-5" noValidate>
+        <Field
           label="Email Address"
-          placeholder="vaibhav@email.com"
+          placeholder="you@email.com"
           type="email"
-          {...register("email")}
+          autoComplete="email"
+          {...register('email')}
           error={errors.email?.message}
           disabled={isLoading}
         />
-        <div className="space-y-1">
-          <MedicalInput
-            label="Password"
-            placeholder="••••••••"
-            type="password"
-            {...register("password")}
-            error={errors.password?.message}
-            disabled={isLoading}
-          />
-          <div className="flex justify-end">
-            <Link 
-              href="/forgot-password" 
-              className="text-xs font-bold text-primary hover:underline"
-            >
-              Forgot password?
-            </Link>
-          </div>
-        </div>
-
-        <Button 
-          type="submit" 
-          className="w-full rounded-xl h-12 font-bold shadow-health-md"
+        <Field
+          label="Password"
+          placeholder="••••••••"
+          type="password"
+          autoComplete="current-password"
+          {...register('password')}
+          error={errors.password?.message}
           disabled={isLoading}
-        >
-          {isLoading ? <Loader2 className="animate-spin" size={20} /> : "Login to Maate"}
-          {!isLoading && <ArrowRight className="ml-2" size={18} />}
-        </Button>
+        />
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+          <Button type="submit" className="!px-9" disabled={isLoading}>
+            {isLoading ? 'One moment...' : 'Login to Maate'}
+          </Button>
+          <Link href="/forgot-password" className="link">
+            Forgot password?
+          </Link>
+        </div>
       </form>
 
-      <p className="text-center text-sm text-muted-foreground">
-        Don't have an account?{" "}
-        <Link href="/register" className="font-bold text-primary hover:underline">
+      <div className="mt-9 border-t border-line pt-6">
+        <p className="small mb-3">Or continue with</p>
+        <div className="flex gap-3">
+          <Button variant="outline" onClick={() => socialAuth('google')} disabled={isLoading}>
+            Google
+          </Button>
+          <Button variant="outline" onClick={() => socialAuth('apple')} disabled={isLoading}>
+            Apple
+          </Button>
+        </div>
+      </div>
+
+      <p className="mt-9">
+        Don’t have an account?{' '}
+        <Link href="/register" className="link">
           Register now
         </Link>
       </p>
-    </div>
+    </>
   );
 }

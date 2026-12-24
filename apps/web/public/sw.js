@@ -3,12 +3,11 @@
 // Offline resilience & background sync
 // ============================================
 
-const CACHE_NAME = 'maate-cache-v1';
-const OFFLINE_URL = '/offline';
+const CACHE_NAME = 'maate-cache-v2';
+const OFFLINE_URL = '/offline.html';
 
 const ASSETS_TO_CACHE = [
-  '/',
-  '/dashboard',
+  OFFLINE_URL,
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png'
@@ -42,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request).catch(() => {
-        return caches.match(OFFLINE_URL) || caches.match('/dashboard');
+        return caches.match(OFFLINE_URL);
       })
     );
     return;

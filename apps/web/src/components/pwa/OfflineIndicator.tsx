@@ -3,11 +3,11 @@
 // Real-time connectivity feedback
 // ============================================
 
-"use client";
+'use client';
 
-import React, { useEffect, useState } from "react";
-import { WifiOff, Wifi, CloudOff } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from '@/lib/utils';
+import { Wifi, WifiOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 export function OfflineIndicator() {
   const [isOffline, setIsOffline] = useState(false);
@@ -21,38 +21,43 @@ export function OfflineIndicator() {
     };
     const handleOffline = () => setIsOffline(true);
 
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     // Initial check
     if (!navigator.onLine) setIsOffline(true);
 
     return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
   }, []);
 
   if (!isOffline && !showReconnected) return null;
 
   return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[200] animate-in fade-in slide-in-from-top-4 duration-300">
-      <div className={cn(
-        "px-6 py-3 rounded-full shadow-health-lg flex items-center gap-3 backdrop-blur-md border border-white/20 transition-colors duration-500",
-        isOffline ? "bg-health-critical text-white" : "bg-health-normal text-white"
-      )}>
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-0 top-5 z-[100] flex justify-center px-4"
+    >
+      <p
+        className={cn(
+          'flex items-center gap-3 rounded-full px-6 py-3 shadow-[0_18px_44px_var(--shade)]',
+          isOffline ? 'bg-note text-ink' : 'bg-primary text-primary-foreground',
+        )}
+      >
         {isOffline ? (
           <>
-            <WifiOff size={18} className="animate-pulse" />
-            <span className="text-xs font-bold uppercase tracking-widest">You are offline • Offline Mode Active</span>
+            <WifiOff size={19} aria-hidden="true" />
+            You are offline. Offline mode is on.
           </>
         ) : (
           <>
-            <Wifi size={18} />
-            <span className="text-xs font-bold uppercase tracking-widest">Back Online • Syncing Data...</span>
+            <Wifi size={19} aria-hidden="true" />
+            Back online. Syncing data...
           </>
         )}
-      </div>
+      </p>
     </div>
   );
 }

@@ -1,34 +1,24 @@
 // ============================================
-// Maate Clinician Portal — Doctor Share View
-// Dedicated public consultation view
+// Maate Clinician Portal — What the doctor sees
+// Read only, no account, closes by itself
 // ============================================
 
-"use client";
+'use client';
 
-import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import {
-  FileText,
-  Activity,
-  Pill,
-  ShieldCheck,
-  Calendar,
-  Clock,
-  User,
-  AlertTriangle,
-  CheckCircle2,
-  Lock,
-  Download,
-  Eye,
-  RefreshCw,
-} from "lucide-react";
-import { HealthCard } from "@/components/ui/health-card";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import axios from "axios";
-import { format, parseISO } from "date-fns";
+import { FinePrint, Mark, Section } from '@/components/kitchen/kit';
+import { Button } from '@/components/ui/button';
+import { RowsSkeleton } from '@/components/ui/skeleton';
+import { eventLabel, eventReading, eventSource } from '@/lib/events';
+import { mealWords, paperKind, sentence } from '@/lib/papers';
+import { cn } from '@/lib/utils';
+import axios from 'axios';
+import { differenceInYears, format, parseISO } from 'date-fns';
+import { Printer } from 'lucide-react';
+import { useParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3002/api/v1";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002/api/v1';
+const words = (s?: string) => (s ? sentence(s).replace(/_/g, ' ') : '');
 
 export default function DoctorPortalPage() {
   const params = useParams();
@@ -48,10 +38,10 @@ export default function DoctorPortalPage() {
         const res = await axios.get(`${API_BASE}/share/doctor/view/${token}`);
         setData(res.data?.data);
       } catch (err: any) {
-        console.error("Failed to load doctor share", err);
+        console.error('Failed to load doctor share', err);
         const msg =
           err.response?.data?.message ||
-          "This medical share link is invalid, expired, or has been revoked by the patient.";
+          'This medical share link is invalid, expired, or has been revoked by the patient.';
         setError(msg);
       } finally {
         setLoading(false);
@@ -61,309 +51,280 @@ export default function DoctorPortalPage() {
     fetchSharedRecords();
   }, [token]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center">
-        <RefreshCw size={36} className="animate-spin text-primary mb-4" />
-        <h2 className="text-xl font-bold font-outfit">Loading Patient Records...</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          Decrypting clinical records and verifying share token
-        </p>
-      </div>
-    );
-  }
+  const top = (
+    <header className="top">
+      <span className="brand">
+        <Mark />
+        Maate
+      </span>
+      <span className="ml-3 text-soft">Clinician Portal</span>
+      <span className="ml-auto text-right max-sm:hidden">
+        Secure Read-Only Access
+        {data?.shareInfo?.doctorName && `, ${data.shareInfo.doctorName}`}
+      </span>
+    </header>
+  );
 
-  if (error || !data) {
+  if (loading)
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
-        <div className="w-16 h-16 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 mb-4">
-          <Lock size={30} />
-        </div>
-        <h2 className="text-2xl font-bold font-outfit">Access Restricted</h2>
-        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{error}</p>
-        <div className="mt-6 p-4 rounded-xl bg-muted/60 text-xs text-muted-foreground border border-border">
-          <p className="font-semibold text-foreground">HIPAA / DPDP Privacy Notice</p>
-          <p className="mt-1">
-            Access to this health record is governed by patient consent. Share links expire
-            automatically or can be revoked by the patient at any time.
-          </p>
-        </div>
-      </div>
+      <>
+        {top}
+        <main className="page">
+          <h1 className="title">Loading Patient Records...</h1>
+          <p className="lede">Decrypting clinical records and verifying share token</p>
+          <div className="mt-8">
+            <RowsSkeleton n={4} />
+          </div>
+        </main>
+      </>
     );
-  }
+
+  if (error || !data)
+    return (
+      <>
+        {top}
+        <main className="page grid gap-x-20 gap-y-12 lg:grid-cols-[1.5fr_1fr]">
+          <div>
+            <h1 className="title">This door is closed</h1>
+            <p className="lede">Access Restricted. {error}</p>
+            <div className="sticky-note mt-8 max-w-[40em]">
+              <h2 className="h3">HIPAA / DPDP Privacy Notice</h2>
+              <p className="mt-1">
+                Access to this health record is governed by patient consent. Share links expire
+                automatically or can be revoked by the patient at any time.
+              </p>
+            </div>
+          </div>
+          <div className="door shut max-w-sm" aria-hidden="true">
+            <div className="in" />
+            <div className="leaf" />
+          </div>
+        </main>
+      </>
+    );
 
   const { patient, shareInfo, documents, vitals, medications, timeline } = data;
+  const born = patient.dateOfBirth ? parseISO(patient.dateOfBirth) : null;
 
   return (
-    <div className="min-h-screen bg-background pb-20">
-      {/* ─── Top Clinician Bar ─────────────────── */}
-      <header className="border-b border-border/60 bg-background/80 backdrop-blur sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center text-primary-foreground font-bold text-base">
-              M
-            </div>
-            <div>
-              <span className="font-bold font-outfit text-base tracking-tight">Maate</span>
-              <span className="text-xs ml-2 px-2 py-0.5 rounded-full bg-primary/10 text-primary font-semibold">
-                Clinician Portal
-              </span>
-            </div>
+    <>
+      {top}
+      <main className="page">
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <h1 className="title">{patient.fullName}</h1>
+            <p className="lede">
+              {[
+                born && `${differenceInYears(new Date(), born)} years`,
+                patient.gender && `Gender: ${patient.gender.toLowerCase().replace(/_/g, ' ')}`,
+                born && `DOB: ${format(born, 'd MMM yyyy')}`,
+                patient.bloodGroup && `Blood Group: ${patient.bloodGroup}`,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </p>
           </div>
-
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <ShieldCheck size={16} className="text-emerald-500" />
-            <span>Secure Read-Only Access</span>
-            {shareInfo.doctorName && (
-              <span className="hidden sm:inline font-medium text-foreground">
-                • {shareInfo.doctorName}
-              </span>
-            )}
-          </div>
+          <Button variant="outline" className="no-print" onClick={() => window.print()}>
+            <Printer size={18} aria-hidden="true" />
+            Print
+          </Button>
         </div>
-      </header>
+        <p className="small mt-4">
+          Access Expires: {format(parseISO(shareInfo.expiresAt), 'd MMM yyyy, H:mm')}. Resources
+          Shared: {shareInfo.sharedResources?.map((r: string) => words(r)).join(', ')}
+        </p>
 
-      {/* ─── Main Content ──────────────────────── */}
-      <main className="max-w-6xl mx-auto px-6 pt-8 space-y-8">
-        {/* Patient Demographics Banner */}
-        <HealthCard className="p-6 bg-gradient-to-r from-primary/5 via-card to-card border-primary/20">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold text-2xl font-outfit">
-                {patient.fullName?.[0] || "P"}
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold font-outfit">{patient.fullName}</h1>
-                <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground flex-wrap">
-                  {patient.gender && (
-                    <span className="capitalize">Gender: {patient.gender.toLowerCase()}</span>
-                  )}
-                  {patient.dateOfBirth && (
-                    <span>• DOB: {format(parseISO(patient.dateOfBirth), "MMM d, yyyy")}</span>
-                  )}
-                  {patient.bloodGroup && (
-                    <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-500 font-bold">
-                      Blood Group: {patient.bloodGroup}
-                    </span>
-                  )}
+        <div className="grid gap-x-20 lg:grid-cols-[1.7fr_1fr]">
+          <div className="min-w-0">
+            <Section
+              title="Medical Documents & Diagnostic Reports"
+              aside={`${documents?.length || 0} Records`}
+            >
+              {!documents?.length ? (
+                <p className="border-t border-line pt-5">
+                  No diagnostic documents shared in this consultation.
+                </p>
+              ) : (
+                <div className="space-y-8">
+                  {documents.map((d: any) => (
+                    <Paper key={d.id} doc={d} />
+                  ))}
                 </div>
-              </div>
-            </div>
+              )}
+            </Section>
 
-            <div className="text-left md:text-right space-y-1 text-xs text-muted-foreground border-t md:border-t-0 pt-4 md:pt-0">
-              <p>
-                Access Expires:{" "}
-                <strong className="text-foreground">
-                  {format(parseISO(shareInfo.expiresAt), "MMM d, yyyy h:mm a")}
-                </strong>
-              </p>
-              <p>
-                Resources Shared:{" "}
-                <span className="text-primary font-medium">
-                  {shareInfo.sharedResources?.join(", ")}
-                </span>
-              </p>
-            </div>
-          </div>
-        </HealthCard>
-
-        {/* Clinical Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left Column: Documents & AI Summaries */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold font-outfit flex items-center gap-2">
-                <FileText size={20} className="text-primary" />
-                Medical Documents & Diagnostic Reports
-              </h2>
-              <span className="text-xs font-semibold text-muted-foreground">
-                {documents?.length || 0} Records
-              </span>
-            </div>
-
-            {!documents || documents.length === 0 ? (
-              <HealthCard className="p-8 text-center text-muted-foreground text-sm">
-                No diagnostic documents shared in this consultation.
-              </HealthCard>
-            ) : (
-              documents.map((doc: any) => (
-                <HealthCard key={doc.id} className="p-6 space-y-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-bold text-base text-foreground font-outfit">
-                          {doc.title}
-                        </h3>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary">
-                          {doc.documentType}
+            {timeline?.length > 0 && (
+              <Section title="Health Timeline">
+                <ul className="rows">
+                  {timeline.map((e: any) => (
+                    <li key={e.id} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[120px_1fr]">
+                      <span className="small pt-0.5">
+                        {format(parseISO(e.occurredAt), 'd MMM yyyy')}
+                      </span>
+                      <span>
+                        <span className="h3 block">{e.title}</span>
+                        <span className="small">
+                          {[eventLabel(e.eventType), eventSource(e), eventReading(e), e.description]
+                            .filter(Boolean)
+                            .join(', ')}
                         </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Report Date: {format(parseISO(doc.createdAt), "MMMM d, yyyy")}
-                      </p>
-                    </div>
-
-                    {doc.fileUrl && (
-                      <a
-                        href={doc.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="p-2 rounded-lg hover:bg-muted text-muted-foreground hover:text-primary transition-colors"
-                      >
-                        <Eye size={18} />
-                      </a>
-                    )}
-                  </div>
-
-                  {/* AI Clinical Summary */}
-                  {doc.aiSummary && (
-                    <div className="p-4 rounded-xl bg-muted/50 border border-border space-y-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                        <Activity size={14} />
-                        <span>AI Clinical Synthesis</span>
-                      </div>
-                      <p className="text-xs text-foreground leading-relaxed">
-                        {doc.aiSummary.summaryText}
-                      </p>
-                      {doc.aiSummary.recommendations && (
-                        <div className="pt-1 text-[11px] text-muted-foreground">
-                          <strong>Key Recommendations: </strong>
-                          {Array.isArray(doc.aiSummary.recommendations)
-                            ? doc.aiSummary.recommendations.join("; ")
-                            : JSON.stringify(doc.aiSummary.recommendations)}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* OCR Structured Parameters */}
-                  {doc.ocrResult?.structuredData?.tests && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-border text-muted-foreground">
-                            <th className="py-2 pr-4 font-semibold">Test / Biomarker</th>
-                            <th className="py-2 px-4 font-semibold">Value</th>
-                            <th className="py-2 px-4 font-semibold">Reference Range</th>
-                            <th className="py-2 pl-4 font-semibold">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-border/40">
-                          {doc.ocrResult.structuredData.tests.map((t: any, idx: number) => (
-                            <tr key={idx} className="hover:bg-muted/30">
-                              <td className="py-2 pr-4 font-medium text-foreground">
-                                {t.test_name || t.name}
-                              </td>
-                              <td className="py-2 px-4 font-semibold">
-                                {t.value} {t.unit || ""}
-                              </td>
-                              <td className="py-2 px-4 text-muted-foreground">
-                                {t.reference_range || "--"}
-                              </td>
-                              <td className="py-2 pl-4">
-                                <span
-                                  className={cn(
-                                    "px-2 py-0.5 rounded-full text-[10px] font-bold uppercase",
-                                    t.status === "HIGH" || t.status === "CRITICAL"
-                                      ? "bg-rose-500/15 text-rose-500"
-                                      : t.status === "LOW"
-                                      ? "bg-amber-500/15 text-amber-500"
-                                      : "bg-emerald-500/15 text-emerald-500"
-                                  )}
-                                >
-                                  {t.status || "NORMAL"}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </HealthCard>
-              ))
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
             )}
           </div>
 
-          {/* Right Column: Vitals & Medications */}
-          <div className="space-y-6">
-            {/* Active Medications */}
-            <div className="space-y-3">
-              <h2 className="text-lg font-bold font-outfit flex items-center gap-2">
-                <Pill size={18} className="text-emerald-500" />
-                Active Medications
-              </h2>
-
-              {!medications || medications.length === 0 ? (
-                <HealthCard className="p-4 text-center text-xs text-muted-foreground">
-                  No active medication regimens shared.
-                </HealthCard>
+          <div>
+            <Section title="Active Medications">
+              {!medications?.length ? (
+                <p className="border-t border-line pt-5">No active medication regimens shared.</p>
               ) : (
-                <div className="space-y-2">
+                <ul className="rows">
                   {medications.map((m: any) => (
-                    <HealthCard key={m.id} className="p-4 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-sm text-foreground">
-                          {m.medicineName}
-                        </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 uppercase">
-                          {m.frequency}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {m.dosage || "Standard dose"} • {m.mealRelation || "Any"}
+                    <li key={m.id} className="py-4">
+                      <p className="h3">
+                        {m.medicineName}
+                        {m.dosage && <span className="text-soft"> {m.dosage}</span>}
                       </p>
-                      {m.timesOfDay && (
-                        <p className="text-[11px] text-muted-foreground">
-                          Schedule: {m.timesOfDay.join(", ")}
-                        </p>
-                      )}
-                    </HealthCard>
+                      <p className="small">
+                        {[
+                          words(m.frequency),
+                          mealWords(m.mealRelation),
+                          !m.dosage && 'No dose given',
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                        {m.timesOfDay?.length > 0 && `. Schedule: ${m.timesOfDay.join(', ')}`}
+                      </p>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </Section>
 
-            {/* Vitals Summary */}
-            <div className="space-y-3">
-              <h2 className="text-lg font-bold font-outfit flex items-center gap-2">
-                <Activity size={18} className="text-rose-500" />
-                Recent Vital Signs
-              </h2>
-
-              {!vitals || vitals.length === 0 ? (
-                <HealthCard className="p-4 text-center text-xs text-muted-foreground">
-                  No vital signs recorded.
-                </HealthCard>
+            <Section title="Recent Vital Signs">
+              {!vitals?.length ? (
+                <p className="border-t border-line pt-5">No vital signs recorded.</p>
               ) : (
-                <div className="space-y-2">
+                <ul className="rows">
                   {vitals.slice(0, 8).map((v: any) => (
-                    <HealthCard key={v.id} className="p-3.5 flex items-center justify-between">
-                      <div>
-                        <span className="text-xs font-bold text-foreground">
-                          {v.type?.replace(/_/g, " ")}
+                    <li key={v.id} className="row justify-between">
+                      <span>
+                        <span className="h3 block">{words(v.type)}</span>
+                        <span className="small">
+                          {format(parseISO(v.measuredAt), 'd MMM, H:mm')}
                         </span>
-                        <p className="text-[11px] text-muted-foreground">
-                          {format(parseISO(v.measuredAt), "MMM d, h:mm a")}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <span className="text-sm font-bold font-outfit text-foreground">
+                      </span>
+                      <span className="text-right">
+                        <span className="h2 block">
                           {v.value}
-                          {v.valueSecondary ? `/${v.valueSecondary}` : ""} {v.unit}
+                          {v.valueSecondary ? `/${v.valueSecondary}` : ''}{' '}
+                          <span className="small">{v.unit}</span>
                         </span>
-                        <p className="text-[10px] uppercase font-bold text-muted-foreground">
-                          {v.status}
-                        </p>
-                      </div>
-                    </HealthCard>
+                        {v.status && <Status value={v.status} />}
+                      </span>
+                    </li>
                   ))}
-                </div>
+                </ul>
               )}
-            </div>
+            </Section>
           </div>
         </div>
+        <FinePrint>
+          Summaries were written by AI from the patient’s own papers. No doctor has checked them.
+          Please read the original.
+        </FinePrint>
       </main>
-    </div>
+    </>
+  );
+}
+
+function Status({ value }: { value?: string }) {
+  if (!value) return <span className="small">Not marked</span>;
+  return <span className={cn('tag', value === 'NORMAL' ? 'good' : 'bad')}>{words(value)}</span>;
+}
+
+function Paper({ doc: d }: { doc: any }) {
+  const rec = d.aiSummary?.recommendations;
+  const tests: any[] = d.ocrResult?.structuredData?.tests ?? [];
+  const meds: any[] = d.ocrResult?.structuredData?.medications ?? [];
+  return (
+    <article className="sheet">
+      <p className="small">
+        {paperKind(d.documentType)}, Report Date: {format(parseISO(d.createdAt), 'd MMMM yyyy')}
+      </p>
+      <h3 className="h2 mt-1">{d.title}</h3>
+      {d.aiSummary && (
+        <div className="mt-4">
+          <p className="small">AI Clinical Synthesis</p>
+          <p className="max-w-[46em]">{d.aiSummary.summaryText}</p>
+          {rec && (
+            <p className="small mt-2">
+              Key Recommendations: {Array.isArray(rec) ? rec.join(' ') : JSON.stringify(rec)}
+            </p>
+          )}
+        </div>
+      )}
+      {tests.length > 0 && (
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full text-left max-sm:text-[14px]">
+            <thead className="small">
+              <tr>
+                {['Test / Biomarker', 'Value', 'Reference Range', 'Status'].map((h) => (
+                  <th
+                    key={h}
+                    className="border-b border-line py-2 pr-4 font-normal max-sm:pr-2 max-sm:last:hidden"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {tests.map((t, i) => (
+                <tr key={i} className="border-b border-line">
+                  <td className="py-3 pr-4 max-sm:pr-2">
+                    {t.test_name || t.parameter || t.name}
+                    <span className="mt-1 block sm:hidden">
+                      <Status value={t.status} />
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap py-3 pr-4 text-[20px] tracking-[-0.03em] max-sm:text-[16px]">
+                    {t.value} {t.unit || ''}
+                  </td>
+                  <td className="py-3 pr-4 max-sm:pr-2 text-soft">
+                    {t.reference_range || t.referenceRange || '–'}
+                  </td>
+                  <td className="py-3 max-sm:hidden">
+                    <Status value={t.status} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {meds.length > 0 && (
+        <ul className="rows mt-5">
+          {meds.map((m, i) => (
+            <li key={i} className="py-3">
+              {[m.name, m.dosage, m.frequency].filter(Boolean).join(', ')}
+            </li>
+          ))}
+        </ul>
+      )}
+      {d.fileUrl && (
+        <a
+          href={d.fileUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="link no-print mt-5 inline-block"
+        >
+          Open the original
+        </a>
+      )}
+    </article>
   );
 }

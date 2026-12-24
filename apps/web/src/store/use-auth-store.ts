@@ -87,7 +87,7 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { default: apiClient } = await import("@/lib/api");
           const res = await apiClient.get("/family/profiles");
-          const { owned = [], shared = [] } = res.data;
+          const { owned = [], shared = [] } = res.data?.data ?? res.data ?? {};
 
           const selfProfile: Profile = {
             id: state.user.id,

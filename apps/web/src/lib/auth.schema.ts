@@ -39,6 +39,16 @@ export const forgotPasswordSchema = z.object({
   email: z.string().email("Please enter a valid email"),
 });
 
+export const resetPasswordSchema = z
+  .object({
+    password: registerSchema.shape.password,
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords don't match",
+    path: ["confirmPassword"],
+  });
+
 export const otpSchema = z.object({
   otp: z.string().length(6, "OTP must be exactly 6 digits").regex(/^\d+$/, "Must be numbers only"),
 });
@@ -46,4 +56,5 @@ export const otpSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type OtpInput = z.infer<typeof otpSchema>;

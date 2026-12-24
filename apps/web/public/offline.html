@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Offline | Maate</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; min-height: 100vh; display: grid; align-content: center; padding: 8vw; box-sizing: border-box; background: linear-gradient(#fbd9bd, #fde8d8) fixed; color: #3a1710; font: 19px/1.45 system-ui, sans-serif; }
+      h1 { font-weight: 400; font-size: clamp(40px, 7vw, 84px); letter-spacing: -0.06em; line-height: 1; margin: 0 0 18px; }
+      p { max-width: 30em; margin: 0 0 28px; }
+      button { font: inherit; border: 0; border-radius: 30px; padding: 14px 28px; background: #a8361a; color: #fff6ea; justify-self: start; cursor: pointer; }
+      @media (prefers-color-scheme: dark) { body { background: #2e1612; color: #ffead8; } button { background: #ffa070; color: #30120a; } }
+    </style>
+  </head>
+  <body>
+    <h1>You are offline</h1>
+    <p>Your boxes and papers are safe. They come back as soon as the connection does.</p>
+    <button onclick="location.reload()">Try again</button>
+  </body>
+</html>
