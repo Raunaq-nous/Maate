@@ -1,70 +1,87 @@
 // ============================================
 // Maate Design System — UserNav
-// Profile dropdown with logout & settings
+// Your menu: profile, look, log out
 // ============================================
 
-"use client";
+'use client';
 
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
-import { useAuthStore } from "@/store/use-auth-store";
-import { LogOut, User, Settings, Shield, Bell } from "lucide-react";
-import { useRouter } from "next/navigation";
+} from '@/components/ui/dropdown-menu';
+import { useAuthStore } from '@/store/use-auth-store';
+import { Bell, LogOut, LucideIcon, Monitor, Moon, Settings, Sun, User } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+
+const looks: [string, string, LucideIcon][] = [
+  ['light', 'Day', Sun],
+  ['dark', 'Night', Moon],
+  ['system', 'Same as this device', Monitor],
+];
 
 export function UserNav() {
   const { user, logout } = useAuthStore();
+  const { theme, setTheme } = useTheme();
   const router = useRouter();
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   const handleLogout = () => {
     logout();
-    router.push("/login");
+    router.push('/login');
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="relative h-10 w-10 rounded-full border-2 border-primary/10 overflow-hidden">
-          <div className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-primary/20 to-accent-violet/20 font-bold text-primary">
-            {user?.fullName?.charAt(0) || "U"}
-          </div>
-        </Button>
+        <button className="icon-btn" aria-label="Your menu">
+          <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground">
+            {(ready && user?.fullName?.charAt(0)) || 'U'}
+          </span>
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 mt-2" align="end" forceMount>
-        <DropdownMenuLabel className="font-normal">
-          <div className="flex flex-col space-y-1">
-            <p className="text-sm font-bold leading-none">{user?.fullName || "Patient User"}</p>
-            <p className="text-xs leading-none text-muted-foreground">
-              {user?.email || "patient@maate.health"}
-            </p>
-          </div>
+      <DropdownMenuContent className="w-72" align="end" forceMount>
+        <DropdownMenuLabel>
+          <span className="h3 block text-ink">{user?.fullName || 'Patient User'}</span>
+          {user?.email || 'patient@maate.health'}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => router.push("/profile")}>
-            <User className="mr-2 h-4 w-4" />
-            <span>Profile</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => router.push("/dashboard/settings")}>
-            <Settings className="mr-2 h-4 w-4" />
-            <span>Settings</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => router.push("/dashboard/notifications")}>
-            <Bell className="mr-2 h-4 w-4" />
-            <span>Notifications</span>
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
+        <DropdownMenuItem onClick={() => router.push('/profile')}>
+          <User size={19} />
+          Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => router.push('/profile#permissions')}>
+          <Settings size={19} />
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => router.push('/reminders#alerts')}>
+          <Bell size={19} />
+          Notifications
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-health-critical focus:text-health-critical" onClick={handleLogout}>
-          <LogOut className="mr-2 h-4 w-4" />
-          <span>Log out</span>
+        <DropdownMenuLabel>Look</DropdownMenuLabel>
+        {looks.map(([id, label, Icon]) => (
+          <DropdownMenuItem
+            key={id}
+            onClick={() => setTheme(id)}
+            role="menuitemradio"
+            aria-checked={theme === id}
+          >
+            <Icon size={19} />
+            {label}
+            {theme === id && <span className="ml-auto h-2.5 w-2.5 rounded-full bg-primary" />}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="text-bad" onClick={handleLogout}>
+          <LogOut size={19} />
+          Log out
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

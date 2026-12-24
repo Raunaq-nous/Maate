@@ -1,183 +1,422 @@
 // ============================================
-// MAATE WEB — Dashboard Home
-// Central health overview & quick actions
+// MAATE WEB — Today
+// The kitchen table: is anything still full?
 // ============================================
 
-"use client";
+'use client';
 
-import React from "react";
-import { Activity, Droplet, Moon, CheckCircle2, ArrowUpRight } from "lucide-react";
-import { HealthCard } from "@/components/ui/health-card";
-import { VitalBadge } from "@/components/ui/vital-badge";
-import { Button } from "@/components/ui/button";
-import { useAuthStore } from "@/store/use-auth-store";
+import { DoseList } from '@/components/kitchen/dose-list';
+import { Emergency } from '@/components/kitchen/emergency';
+import { FinePrint, Section, Spark } from '@/components/kitchen/kit';
+import { TableScene } from '@/components/kitchen/table-scene';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useDay } from '@/hooks/use-day';
+import { useWater } from '@/hooks/use-water';
+import apiClient from '@/lib/api';
+import { BOXES } from '@/lib/boxes';
+import { paperKind } from '@/lib/papers';
+import { useAuthStore } from '@/store/use-auth-store';
+import { addDays, format, isAfter, isBefore } from 'date-fns';
+import { ArrowRight, Minus, Plus } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
 
-import dynamic from "next/dynamic";
-import { Skeleton } from "@/components/ui/skeleton";
-
-// Dynamically imported widgets for code splitting
-const QuickActions = dynamic(() => import("@/components/dashboard/quick-actions").then((mod) => mod.QuickActions), {
-  ssr: false,
-  loading: () => <Skeleton className="h-32 w-full rounded-2xl" />
-});
-
-const HydrationWidget = dynamic(() => import("@/components/dashboard/hydration-widget").then((mod) => mod.HydrationWidget), {
-  loading: () => <Skeleton className="h-48 w-full rounded-2xl" />
-});
-
-const MedicationWidget = dynamic(() => import("@/components/dashboard/medication-widget").then((mod) => mod.MedicationWidget), {
-  loading: () => <Skeleton className="h-64 w-full rounded-2xl" />
-});
-
-const AIInsightsWidget = dynamic(() => import("@/components/dashboard/ai-insights-widget").then((mod) => mod.AIInsightsWidget), {
-  loading: () => <Skeleton className="h-48 w-full rounded-2xl" />
-});
-
+const glassesWord = (n: number) => `${n} ${n === 1 ? 'glass' : 'glasses'}`;
 
 export default function DashboardHome() {
-  const { user } = useAuthStore();
-  const firstName = user?.fullName ? user.fullName.split(" ")[0] : "User";
+  const { user, profiles, selectedProfileId } = useAuthStore();
+  const day = useDay();
+  const [ready, setReady] = useState(false);
+  const [stats, setStats] = useState<any>(null);
+  const [papers, setPapers] = useState<any[] | null>(null);
+  const [visits, setVisits] = useState<any[]>([]);
+  const [emergency, setEmergency] = useState(false);
+
+  const goal = day.water
+    ? Math.max(1, Math.round(day.water.dailyGoalMl / day.water.glassSizeMl))
+    : 8;
+  const glassMl = day.water?.glassSizeMl ?? 250;
+  const { glasses, add } = useWater(goal);
+
+  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    let on = true;
+    Promise.allSettled([
+      apiClient.get('/analytics/dashboard', { params: { period: '7D' } }),
+      apiClient.get('/documents', { params: { limit: 3 } }),
+      apiClient.get('/timeline', { params: { type: 'APPOINTMENT', limit: 20 } }),
+    ]).then(([a, d, v]) => {
+      if (!on) return;
+      setStats(a.status === 'fulfilled' ? a.value.data?.data : null);
+      setPapers(d.status === 'fulfilled' ? (d.value.data?.data ?? []).slice(0, 3) : []);
+      const today = new Date();
+      setVisits(
+        v.status === 'fulfilled'
+          ? (v.value.data?.data ?? []).filter((e: any) => {
+              const at = new Date(e.occurredAt);
+              return isAfter(at, today) && isBefore(at, addDays(today, 7));
+            })
+          : [],
+      );
+    });
+    return () => {
+      on = false;
+    };
+  }, [selectedProfileId]);
+
+  const profile = profiles.find((p) => p.id === selectedProfileId);
+  const self = !ready || !profile || profile.id === user?.id;
+  const first = (self ? user?.fullName : profile?.fullName)?.split(' ')[0] ?? '';
+  const waiting = !ready || day.loading;
+  const late = day.boxes.filter((b) => b.state === 'late');
+  const next = day.boxes.find((b) => b.state === 'later');
+  const left = day.boxes.flatMap((b) => b.doses).filter((d) => !d.taken).length;
+  const box = (i: number) => BOXES[i]!.name.toLowerCase();
+
+  const hello =
+    day.now.getHours() < 12
+      ? 'Good morning'
+      : day.now.getHours() < 17
+        ? 'Good afternoon'
+        : 'Good evening';
+
+  const title = waiting
+    ? `${hello}${ready && first ? `, ${first}` : ''}.`
+    : day.failed
+      ? 'I cannot see the boxes.'
+      : !day.meds.length
+        ? 'The boxes are waiting.'
+        : late.length > 1
+          ? `${late.length} boxes are still full.`
+          : late.length
+            ? `The ${box(late[0]!.index)} box is still full.`
+            : self
+              ? 'You are doing fine.'
+              : `${first} is doing fine.`;
+
+  const text = waiting
+    ? 'Looking at the boxes…'
+    : day.failed
+      ? 'The connection to your records did not work. Nothing is lost.'
+      : !day.meds.length
+        ? 'Add the first medicine and its time. It goes into the right box by itself.'
+        : late.length
+          ? `It is ${format(day.now, 'H:mm')} on ${format(day.now, 'EEEE')}. In it: ${[
+              ...new Set(
+                late.flatMap((b) => b.doses.filter((d) => !d.taken).map((d) => d.med.medicineName)),
+              ),
+            ].join(', ')}.`
+          : next
+            ? `${hello}${first && self ? `, ${first}` : ''}. The next one is ${box(next.index)}, at ${next.time}.`
+            : 'That was the last one today. Good night.';
 
   return (
-    <div className="space-y-10">
-      {/* ─── Page Header ───────────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold font-outfit tracking-tight">Good morning, {firstName}</h1>
-          <p className="text-muted-foreground mt-1">Your health score is stable at 84. You're doing great!</p>
-        </div>
-        <div className="hidden md:flex items-center gap-2 text-sm font-bold text-muted-foreground bg-muted/50 px-4 py-2 rounded-2xl">
-          <Activity size={16} className="text-health-normal" />
-          Syncing with Apple Health
+    <>
+      <div className="scene">
+        <TableScene
+          boxes={day.boxes}
+          water={glasses / goal}
+          onBox={(b) => day.markBox(b, BOXES[b.index]!.name)}
+          onGlass={() => add(1)}
+          pillIndex={(id) => day.meds.findIndex((m) => m.id === id)}
+        />
+        <div className="say" aria-live="polite">
+          <h1>{title}</h1>
+          <p>{text}</p>
+          {!waiting && (
+            <div className="mt-6 flex flex-wrap gap-3">
+              {day.failed ? (
+                <Button onClick={day.refresh}>Try again</Button>
+              ) : !day.meds.length ? (
+                <Button asChild>
+                  <Link href="/reminders?add=1">Add a medicine</Link>
+                </Button>
+              ) : late.length ? (
+                <Button onClick={() => day.markBox(late[0]!, BOXES[late[0]!.index]!.name)}>
+                  {self ? 'I took' : `${first} took`}{' '}
+                  {late[0]!.doses.filter((d) => !d.taken).length > 1 ? 'them' : 'it'}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* ─── Top Level Quick Actions ───────────── */}
-      <QuickActions />
+      <div className="page !pt-12">
+        {/* ─── Shortcuts ───────────────────────── */}
+        <nav aria-label="Quick actions" className="flex flex-wrap gap-3">
+          <Button asChild variant="outline">
+            <Link href="/reports/upload">Upload Report</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/chat">Chat with AI</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/reminders">Schedule</Link>
+          </Button>
+          <Button variant="destructive" onClick={() => setEmergency(true)}>
+            Emergency
+          </Button>
+        </nav>
+        <Emergency open={emergency} onOpenChange={setEmergency} />
 
-      {/* ─── Main Dashboard Grid ───────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        
-        {/* Left Column: Insights & Metrics (Col Span 2) */}
-        <div className="lg:col-span-2 space-y-8">
-          
-          {/* Key Metrics Grid */}
-          <div className="grid grid-cols-2 gap-4">
-             <MetricCard 
-              title="Health Score" 
-              value="84" 
-              unit="/100" 
-              trend="+2" 
-              status="normal"
-              icon={<Activity className="text-primary" size={20} />}
+        <div className="grid gap-x-20 lg:grid-cols-[1.35fr_1fr]">
+          <Section
+            title="Daily Medications"
+            aside={day.meds.length ? `${left} Remaining` : undefined}
+          >
+            <DoseList day={day} />
+            <Link href="/reminders" className="link mt-5 inline-block">
+              Manage Prescriptions
+            </Link>
+          </Section>
+
+          <Section
+            title="Hydration"
+            aside={day.water ? undefined : 'No goal set, so eight glasses'}
+          >
+            <p className="big" aria-live="polite">
+              {glasses * glassMl} <span className="h3 text-soft">ml</span>
+            </p>
+            <p className="small mt-2">
+              {glasses} of {glassesWord(goal)}, {Math.round((glasses / goal) * 100)}%. Counted on
+              this device, and it starts again each morning.
+            </p>
+            <div
+              className="mt-5 grid h-16 gap-1.5"
+              style={{ gridTemplateColumns: `repeat(${Math.min(goal, 16)}, 1fr)` }}
+              aria-hidden="true"
+            >
+              {Array.from({ length: Math.min(goal, 16) }, (_, i) => (
+                <span
+                  key={i}
+                  className="rounded-b-xl rounded-t-md"
+                  style={{
+                    background:
+                      i < (glasses / goal) * Math.min(goal, 16) ? '#7fc4d6' : 'rgb(var(--chip))',
+                  }}
+                />
+              ))}
+            </div>
+            <div className="mt-5 flex gap-2">
+              <Button onClick={() => add(1)} disabled={glasses >= goal}>
+                <Plus size={18} aria-hidden="true" />
+                Add Glass
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="!min-h-[48px] !w-12"
+                aria-label="Take one glass away"
+                onClick={() => add(-1)}
+                disabled={!glasses}
+              >
+                <Minus size={18} />
+              </Button>
+            </div>
+          </Section>
+        </div>
+
+        {/* ─── How it is going ──────────────────── */}
+        <Section title="How it is going" aside="The last seven days">
+          <div className="grid gap-x-10 gap-y-8 border-t border-line pt-7 sm:grid-cols-3">
+            <Number
+              name="Health Score"
+              value={stats?.healthScore?.score}
+              unit="/100"
+              note="Medicines, test results and activity together"
+              loading={!stats && papers === null}
             />
-            <MetricCard 
-              title="Sleep" 
-              value="7.5" 
-              unit="hrs" 
-              trend="-0.5" 
-              status="normal"
-              icon={<Moon className="text-health-violet" size={20} />}
+            <Number
+              name="Weekly Adherence"
+              value={stats?.adherence?.total ? stats.adherence.rate : undefined}
+              unit="%"
+              note={
+                stats?.adherence?.total
+                  ? `${stats.adherence.taken} of ${stats.adherence.total} answered reminders were taken`
+                  : 'Appears after the first reminder is answered'
+              }
+              loading={!stats && papers === null}
+            />
+            <Number
+              name="Sleep"
+              value={
+                stats?.sleepTrends?.dailyChart?.length ? stats.sleepTrends.avgHours : undefined
+              }
+              unit="hrs"
+              note={
+                stats?.sleepTrends?.dailyChart?.length
+                  ? 'A night, on average'
+                  : 'No nights recorded. Apple Health is not connected'
+              }
+              loading={!stats && papers === null}
             />
           </div>
+        </Section>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <HydrationWidget />
-            <HealthCard padding="md" hoverEffect className="flex flex-col justify-between">
-               <div className="flex justify-between items-start">
-                <div className="w-10 h-10 rounded-xl bg-health-normal/10 flex items-center justify-center text-health-normal">
-                  <CheckCircle2 size={20} />
-                </div>
-                <VitalBadge status="normal" size="sm">+5%</VitalBadge>
-              </div>
-              <div className="mt-4">
-                <p className="text-[12px] font-bold text-muted-foreground uppercase tracking-wider">Weekly Adherence</p>
-                <div className="flex items-baseline gap-1 mt-1">
-                  <span className="text-2xl font-bold font-outfit">95</span>
-                  <span className="text-sm text-muted-foreground">%</span>
-                </div>
-              </div>
-            </HealthCard>
-          </div>
-
-          {/* AI Insights & Reports Section */}
-          <div className="space-y-6">
-            <AIInsightsWidget />
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-xl font-bold font-outfit">Recent Reports</h3>
-                <Button variant="ghost" size="sm" className="text-primary font-bold">See All Reports</Button>
-              </div>
-              <div className="grid gap-3">
-                {[1, 2].map((i) => (
-                  <HealthCard key={i} padding="sm" hoverEffect className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-xl bg-muted/50 flex items-center justify-center text-muted-foreground">
-                      <FileText size={20} />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="font-bold text-sm">Full Blood Count</h4>
-                      <p className="text-[12px] text-muted-foreground mt-0.5">Max Healthcare • May {10 - i}, 2026</p>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <VitalBadge status={i === 1 ? "normal" : "warning"}>
-                        {i === 1 ? "Normal" : "2 Flags"}
-                      </VitalBadge>
-                      <Button variant="ghost" size="icon" className="text-muted-foreground rounded-xl">
-                        <ArrowUpRight size={18} />
-                      </Button>
-                    </div>
-                  </HealthCard>
+        <div className="grid gap-x-20 lg:grid-cols-[1.35fr_1fr]">
+          <Section
+            title="Recent Reports"
+            aside={
+              <Link href="/records" className="link">
+                See All Reports
+              </Link>
+            }
+          >
+            {papers === null ? (
+              <Skeleton className="h-40" />
+            ) : papers.length ? (
+              <div className="rows">
+                {papers.map((d) => (
+                  <Link key={d.id} href={`/reports/${d.id}`} className="row group">
+                    <span className="min-w-0 flex-1">
+                      <span className="h3 block">{d.title || 'Untitled paper'}</span>
+                      <span className="small">
+                        {[
+                          paperKind(d.documentType),
+                          d.providerName,
+                          format(new Date(d.documentDate || d.createdAt), 'd MMMM yyyy'),
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </span>
+                    </span>
+                    <PaperState doc={d} />
+                    <ArrowRight
+                      size={20}
+                      aria-hidden="true"
+                      className="flex-none transition-transform group-hover:translate-x-1"
+                    />
+                  </Link>
                 ))}
               </div>
-            </div>
-          </div>
+            ) : (
+              <div className="border-y border-line py-8">
+                <p className="h3">No papers yet</p>
+                <p className="small mt-1">
+                  Take a photo of a report or a prescription. Maate reads it, you check.
+                </p>
+              </div>
+            )}
+          </Section>
+
+          <Section title="Upcoming Appointments">
+            {visits.length ? (
+              <div className="rows">
+                {visits.map((v) => (
+                  <div key={v.id} className="row">
+                    <span>
+                      <span className="h3 block">{v.title}</span>
+                      <span className="small">
+                        {format(new Date(v.occurredAt), 'EEEE d MMMM, H:mm')}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="border-t border-line pt-5">No appointments scheduled for this week.</p>
+            )}
+            <a
+              className="link mt-5 inline-block"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=Doctor%20visit"
+            >
+              Book Visit in Google Calendar
+            </a>
+          </Section>
         </div>
 
-        {/* Right Column: Medications & Reminders */}
-        <div className="space-y-8">
-          <MedicationWidget />
-          
-          <HealthCard variant="muted" className="border-dashed flex flex-col items-center justify-center py-10 text-center">
-            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
-              <Calendar className="text-muted-foreground" size={20} />
+        <Section title="AI Insights" aside="From your own readings">
+          {stats?.healthTrends?.length ? (
+            <div className="rows">
+              {stats.healthTrends.map((t: any) => (
+                <div
+                  key={t.parameter}
+                  className="row flex-wrap justify-between gap-x-10 sm:flex-nowrap"
+                >
+                  <div className="flex-1">
+                    <p className="h3">
+                      {t.parameter} is {t.value} {t.unit}
+                    </p>
+                    <p className="small mt-1">
+                      {t.trendDirection === 'STABLE'
+                        ? 'The same as last time'
+                        : `${t.trendDirection === 'UP' ? 'Up' : 'Down'} ${String(t.trend).replace(/^[+-]/, '')} since last time`}
+                      {t.referenceRange ? `. Usual range ${t.referenceRange}` : ''}
+                    </p>
+                  </div>
+                  {t.isAbnormal ? (
+                    <span className="tag bad">Outside the range</span>
+                  ) : (
+                    <span className="tag good">In range</span>
+                  )}
+                  <div className="w-full sm:w-52">
+                    <Spark
+                      values={t.sparkline ?? []}
+                      label={`${t.parameter}: ${(t.sparkline ?? []).join(', ')}`}
+                    />
+                  </div>
+                </div>
+              ))}
             </div>
-            <h4 className="font-bold text-sm">Upcoming Appointments</h4>
-            <p className="text-xs text-muted-foreground mt-1 max-w-[200px]">No appointments scheduled for this week.</p>
-            <Button variant="outline" size="sm" className="mt-4 rounded-xl text-xs font-bold px-6">Book Visit</Button>
-          </HealthCard>
-        </div>
-
+          ) : (
+            <p className="border-t border-line pt-5">
+              Nothing to compare yet. After two tests of the same thing, Maate can say what changed.
+            </p>
+          )}
+          <FinePrint>
+            Insights are based on your recent lab reports and activity data. Consult your doctor for
+            medical advice.
+          </FinePrint>
+        </Section>
       </div>
+    </>
+  );
+}
+
+function Number({
+  name,
+  value,
+  unit,
+  note,
+  loading,
+}: {
+  name: string;
+  value?: number;
+  unit: string;
+  note: string;
+  loading: boolean;
+}) {
+  return (
+    <div>
+      <h3 className="h3">{name}</h3>
+      {loading ? (
+        <Skeleton className="my-3 h-14 w-32" />
+      ) : (
+        <p className="big mt-2">
+          {value ?? '–'}
+          {value !== undefined && <span className="h3 ml-1.5 text-soft">{unit}</span>}
+        </p>
+      )}
+      <p className="small mt-2">{note}</p>
     </div>
   );
 }
 
-function MetricCard({ title, value, unit, trend, status, icon }: any) {
-  return (
-    <HealthCard padding="md" hoverEffect>
-      <div className="flex justify-between items-start">
-        <div className="w-10 h-10 rounded-xl bg-muted/50 flex items-center justify-center">
-          {icon}
-        </div>
-        <VitalBadge status={status as any} size="sm">{trend}</VitalBadge>
-      </div>
-      <div className="mt-4">
-        <p className="text-[12px] font-bold text-muted-foreground uppercase tracking-wider">{title}</p>
-        <div className="flex items-baseline gap-1 mt-1">
-          <span className="text-2xl font-bold font-outfit">{value}</span>
-          <span className="text-sm text-muted-foreground">{unit}</span>
-        </div>
-      </div>
-    </HealthCard>
-  );
+function PaperState({ doc }: { doc: any }) {
+  const tests = doc.ocrResult?.structuredData?.tests ?? [];
+  const flags = tests.filter((t: any) => t.status && t.status !== 'NORMAL').length;
+  if (doc.ocrStatus === 'FAILED') return <span className="tag bad">Could not read it</span>;
+  if (doc.ocrStatus && doc.ocrStatus !== 'COMPLETED') return <span className="tag">Reading</span>;
+  if (doc.aiSummaryStatus === 'WITHHELD') return <span className="tag ask">Needs Consent</span>;
+  if (flags)
+    return (
+      <span className="tag bad">
+        {flags} {flags === 1 ? 'Flag' : 'Flags'}
+      </span>
+    );
+  return tests.some((t: any) => t.status) ? <span className="tag good">Normal</span> : null;
 }
-
-// Re-importing Lucide missing icons
-import { Calendar, FileText as FileTextOriginal } from "lucide-react";
-
-// Dummy for FileText which was not imported
-function FileText({ size, className }: any) {
-  return <FileTextOriginal size={size} className={className} />;
-}
-

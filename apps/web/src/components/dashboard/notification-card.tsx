@@ -1,23 +1,20 @@
 // ============================================
-// Maate Web — NotificationCard
-// High-fidelity clinical alerts
+// Maate Web — One notification
 // ============================================
 
-"use client";
+'use client';
 
-import React from "react";
-import { 
-  Bell, 
-  Sparkles, 
-  Clock, 
-  UploadCloud, 
-  AlertCircle,
-  CheckCircle2,
-  MoreHorizontal
-} from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn } from '@/lib/utils';
+import { AlertCircle, Bell, Clock, LucideIcon, Sparkles, UploadCloud } from 'lucide-react';
 
-export type NotificationType = "reminder" | "ai" | "upload" | "system" | "alert" | "info" | "escalation";
+export type NotificationType =
+  | 'reminder'
+  | 'ai'
+  | 'upload'
+  | 'system'
+  | 'alert'
+  | 'info'
+  | 'escalation';
 
 export interface Notification {
   id: string;
@@ -26,69 +23,46 @@ export interface Notification {
   description: string;
   time: string;
   isUnread: boolean;
-  priority?: "low" | "medium" | "high";
+  priority?: 'low' | 'medium' | 'high';
 }
 
-const typeConfig: Record<NotificationType, { icon: any; color: string; bg: string }> = {
-  reminder: { icon: Clock, color: "text-health-sky", bg: "bg-health-sky/10" },
-  ai: { icon: Sparkles, color: "text-health-violet", bg: "bg-health-violet/10" },
-  upload: { icon: UploadCloud, color: "text-primary", bg: "bg-primary/10" },
-  system: { icon: AlertCircle, color: "text-health-critical", bg: "bg-health-critical/10" },
-  alert: { icon: AlertCircle, color: "text-health-critical", bg: "bg-health-critical/10" },
-  escalation: { icon: AlertCircle, color: "text-health-critical", bg: "bg-health-critical/10" },
-  info: { icon: Bell, color: "text-primary", bg: "bg-primary/10" },
+const icons: Record<NotificationType, LucideIcon> = {
+  reminder: Clock,
+  ai: Sparkles,
+  upload: UploadCloud,
+  system: AlertCircle,
+  alert: AlertCircle,
+  escalation: AlertCircle,
+  info: Bell,
 };
 
-export function NotificationCard({ notification, onClick }: { 
-  notification: Notification; 
+export function NotificationCard({
+  notification: n,
+  onClick,
+}: {
+  notification: Notification;
   onClick?: () => void;
 }) {
-  const config = typeConfig[notification.type] || typeConfig.info;
-  const Icon = config.icon;
-
+  const Icon = icons[n.type] || Bell;
   return (
-    <div 
-      onClick={onClick}
-      className={cn(
-        "group relative flex gap-4 p-4 rounded-[20px] transition-all duration-300 cursor-pointer border border-transparent",
-        notification.isUnread ? "bg-primary/[0.03] border-primary/5 shadow-sm" : "hover:bg-muted/50",
-        "hover:border-primary/10"
+    <button onClick={onClick} className="flex w-full gap-4 py-4 text-left">
+      <Icon
+        size={21}
+        aria-hidden="true"
+        className={cn('mt-0.5 flex-none', n.priority === 'high' && 'text-primary')}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="text-[18px] tracking-[-0.03em]">{n.title}</span>
+          <span className="small flex-none">{n.time}</span>
+        </span>
+        <span className="small block">{n.description}</span>
+      </span>
+      {n.isUnread && (
+        <span className="mt-2 h-2.5 w-2.5 flex-none rounded-full bg-primary">
+          <span className="sr-only">Unread</span>
+        </span>
       )}
-    >
-      {notification.isUnread && (
-        <div className="absolute top-4 right-4 w-2 h-2 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
-      )}
-      
-      <div className={cn(
-        "w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-sm transition-transform group-hover:scale-105",
-        config.bg, config.color
-      )}>
-        <Icon size={24} />
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-1">
-          <h4 className={cn(
-            "text-sm font-bold truncate pr-4",
-            notification.isUnread ? "text-foreground" : "text-muted-foreground"
-          )}>
-            {notification.title}
-          </h4>
-          <span className="text-[10px] font-bold text-muted-foreground/60 whitespace-nowrap uppercase tracking-widest">
-            {notification.time}
-          </span>
-        </div>
-        <p className={cn(
-          "text-xs leading-relaxed line-clamp-2",
-          notification.isUnread ? "text-muted-foreground font-medium" : "text-muted-foreground/70"
-        )}>
-          {notification.description}
-        </p>
-      </div>
-
-      <button className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-muted-foreground hover:text-foreground">
-        <MoreHorizontal size={16} />
-      </button>
-    </div>
+    </button>
   );
 }

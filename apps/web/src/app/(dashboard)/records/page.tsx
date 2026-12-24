@@ -1,316 +1,276 @@
 // ============================================
-// Maate Web — Health Timeline Page
-// Longitudinal patient history hub
+// Maate Web — Papers
+// Every report and prescription, and what is in them
 // ============================================
 
-"use client";
+'use client';
 
-import React, { useState, useEffect } from "react";
-import { 
-  Search, 
-  Download, 
-  Plus, 
-  History,
-  FileText,
-  Share2,
-  Loader2
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { TimelineEventCard, TimelineEvent, EventType } from "@/components/dashboard/timeline-event-card";
-import { HealthCard } from "@/components/ui/health-card";
-import { cn } from "@/lib/utils";
-import apiClient from "@/lib/api";
-import { useAuthStore } from "@/store/use-auth-store";
-import { useRouter } from "next/navigation";
+import { EventRow } from '@/components/kitchen/event-row';
+import { Choices, Empty, Page, Section } from '@/components/kitchen/kit';
+import { Button } from '@/components/ui/button';
+import { RowsSkeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/hooks/use-toast';
+import apiClient from '@/lib/api';
+import { download } from '@/lib/calendar';
+import { byYear, eventGroup, matches, StoryEvent } from '@/lib/events';
+import { paperKind } from '@/lib/papers';
+import { useAuthStore } from '@/store/use-auth-store';
+import { format } from 'date-fns';
+import { Download, Plus, Search } from 'lucide-react';
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-// Map backend TimelineEventType to frontend EventType
-const mapBackendTypeToFrontend = (type: string): EventType => {
-  switch (type) {
-    case "DOCUMENT_UPLOADED":
-    case "LAB_RESULT":
-    case "AI_INSIGHT":
-    case "VITAL_RECORDED":
-      return "report";
-    case "PRESCRIPTION_ADDED":
-    case "MEDICATION_STARTED":
-    case "MEDICATION_STOPPED":
-      return "medication";
-    case "SYMPTOM_REPORTED":
-    case "CONDITION_DIAGNOSED":
-    case "CONDITION_RESOLVED":
-      return "diagnosis";
-    case "APPOINTMENT":
-    case "DOCTOR_VISIT":
-    case "HOSPITALIZATION":
-    case "VACCINATION":
-      return "visit";
-    case "SURGERY":
-      return "surgery";
-    case "MILESTONE":
-    default:
-      return "reminder";
-  }
-};
+const filters = [
+  { id: 'all', label: 'All' },
+  { id: 'report', label: 'Report' },
+  { id: 'medication', label: 'Medication' },
+  { id: 'visit', label: 'Visit' },
+];
 
-const getSubtitle = (event: any) => {
-  if (event.metadata) {
-    try {
-      const meta = typeof event.metadata === "string" ? JSON.parse(event.metadata) : event.metadata;
-      return meta.providerName || meta.doctorName || meta.labName || meta.dosage || event.refResourceType || "Health Record";
-    } catch (e) {
-      // ignore
-    }
-  }
-  return event.refResourceType || "Health Record";
-};
-
-const formatSeverity = (sev: string) => {
-  if (!sev) return "";
-  return sev.charAt(0) + sev.slice(1).toLowerCase();
-};
-
-export default function HealthTimelinePage() {
-  const router = useRouter();
-  const selectedProfileId = useAuthStore((state) => state.selectedProfileId);
-  const [events, setEvents] = useState<TimelineEvent[]>([]);
+export default function RecordsPage() {
+  const profile = useAuthStore((s) => s.selectedProfileId);
+  const { toast } = useToast();
+  const [events, setEvents] = useState<StoryEvent[]>([]);
+  const [papers, setPapers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
 
-  const fetchTimeline = async () => {
-    try {
-      setLoading(true);
-      const res = await apiClient.get("/timeline", {
-        params: { limit: 100 }
-      });
-      
-      const backendEvents = res.data?.data || [];
-      const mappedEvents: TimelineEvent[] = backendEvents.map((be: any) => {
-        const type = mapBackendTypeToFrontend(be.eventType);
-        
-        // Format occurredAt to match frontend date format: e.g. "MAY 05, 2026"
-        const dateObj = new Date(be.occurredAt);
-        const formattedDate = dateObj.toLocaleDateString("en-US", {
-          month: "short",
-          day: "2-digit",
-          year: "numeric",
-        }).toUpperCase();
-
-        const attachments = [];
-        if (be.document) {
-          attachments.push({
-            name: be.document.title || "Attached Document",
-            url: be.document.fileUrl,
-          });
-        }
-
-        return {
-          id: be.id,
-          type,
-          title: be.title,
-          subtitle: getSubtitle(be),
-          date: formattedDate,
-          description: be.description || undefined,
-          status: be.severity ? formatSeverity(be.severity) : undefined,
-          attachments: attachments.length > 0 ? attachments : undefined,
-          isPinned: be.isPinned || false,
-          occurredAt: be.occurredAt,
-        };
-      });
-
-      setEvents(mappedEvents);
-    } catch (error) {
-      console.error("Failed to fetch health timeline:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [t, d] = await Promise.allSettled([
+      apiClient.get('/timeline', { params: { limit: 100 } }),
+      apiClient.get('/documents', { params: { limit: 50 } }),
+    ]);
+    setFailed(t.status === 'rejected' && d.status === 'rejected');
+    setEvents(t.status === 'fulfilled' ? (t.value.data?.data ?? []) : []);
+    setPapers(d.status === 'fulfilled' ? (d.value.data?.data ?? []) : []);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    if (selectedProfileId) {
-      fetchTimeline();
-    }
-  }, [selectedProfileId]);
+    load();
+  }, [load, profile]);
 
-  const handlePinToggle = async (id: string, isPinned: boolean) => {
-    // Optimistic update
-    setEvents((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, isPinned } : e))
-    );
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('find')) search.current?.focus();
+  }, []);
 
+  const pin = async (id: string, isPinned: boolean) => {
+    setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, isPinned } : e)));
     try {
       await apiClient.patch(`/timeline/${id}/pin`, { isPinned });
-    } catch (error) {
-      console.error("Failed to toggle pin state:", error);
-      // Revert if error
-      fetchTimeline();
+    } catch {
+      load();
     }
   };
 
-  const filteredEvents = events.filter(event => {
-    const matchesFilter = activeFilter === "all" || event.type === activeFilter;
-    const matchesSearch = event.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          event.subtitle.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesFilter && matchesSearch;
-  });
-
-  // Group events by year dynamically
-  const eventsByYear: Record<string, TimelineEvent[]> = {};
-  filteredEvents.forEach(event => {
-    const year = new Date((event as any).occurredAt || event.date).getFullYear().toString();
-    if (!eventsByYear[year]) {
-      eventsByYear[year] = [];
+  const exportVault = async () => {
+    try {
+      setExporting(true);
+      const res = await apiClient.post('/compliance/export', { format: 'json' });
+      download(
+        `maate-export-${format(new Date(), 'yyyy-MM-dd')}.json`,
+        JSON.stringify(res.data?.data ?? res.data, null, 2),
+        'application/json',
+      );
+      toast({ title: 'Your vault is saved', description: 'One file with everything in it.' });
+    } catch (err: any) {
+      toast({
+        title: 'Export failed',
+        description: err.response?.data?.message || err.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setExporting(false);
     }
-    eventsByYear[year].push(event);
-  });
-
-  // Sorted years in descending order
-  const sortedYears = Object.keys(eventsByYear).sort((a, b) => Number(b) - Number(a));
-
-  // Stats calculation
-  const totalReports = events.filter(e => e.type === "report").length;
-  const totalVisits = events.filter(e => e.type === "visit").length;
-  
-  const getPatientSince = () => {
-    if (events.length === 0) return "Jan 2026";
-    const oldestEvent = events[events.length - 1];
-    const dateObj = new Date((oldestEvent as any).occurredAt || oldestEvent.date);
-    return dateObj.toLocaleDateString("en-US", {
-      month: "short",
-      year: "numeric",
-    });
   };
+
+  const q = query.trim().toLowerCase();
+  const shownPapers = papers.filter(
+    (p) =>
+      (filter === 'all' ||
+        (filter === 'medication' && p.documentType === 'PRESCRIPTION') ||
+        (filter === 'report' && p.documentType !== 'PRESCRIPTION')) &&
+      (!q ||
+        [p.title, p.providerName, p.doctorName, paperKind(p.documentType)].some((t) =>
+          t?.toLowerCase().includes(q),
+        )),
+  );
+  const shown = events.filter(
+    (e) => (filter === 'all' || eventGroup(e.eventType) === filter) && matches(e, query),
+  );
+  const count = (g: string) => events.filter((e) => eventGroup(e.eventType) === g).length;
+  const oldest = events.reduce((min, e) => (!min || e.occurredAt < min ? e.occurredAt : min), '');
+  const n = papers.length;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-10 pb-20">
-      {/* ─── Header & Actions ─────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h1 className="text-3xl font-bold font-outfit tracking-tight">Health Records</h1>
-          <p className="text-muted-foreground mt-1">Your longitudinal clinical history, securely stored.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Button variant="outline" className="rounded-xl h-11 px-6 font-bold text-muted-foreground gap-2">
-            <Download size={18} />
-            Export Vault
+    <Page
+      title={
+        loading
+          ? 'Papers'
+          : n
+            ? `${n === 1 ? 'One paper' : `${n} papers`}, all in one place`
+            : 'No papers yet'
+      }
+      lede="Your longitudinal clinical history, securely stored. Take a photo. It reads, you check."
+      actions={
+        <>
+          <Button asChild>
+            <Link href="/reports/upload">
+              <Plus size={19} aria-hidden="true" />
+              Add Record
+            </Link>
           </Button>
-          <Button 
-            onClick={() => router.push("/reports/upload")}
-            className="rounded-[20px] h-11 px-6 bg-primary hover:bg-primary/90 text-white font-bold shadow-health-md"
-          >
-            <Plus size={18} className="mr-2" />
-            Add Record
+          <Button variant="outline" onClick={exportVault} disabled={exporting}>
+            <Download size={19} aria-hidden="true" />
+            {exporting ? 'Exporting...' : 'Export Vault'}
           </Button>
-        </div>
-      </div>
-
-      {/* ─── Search & Filters ─────────────────── */}
-      <div className="flex flex-col md:flex-row gap-4">
-        <div className="relative flex-1">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} />
-          <input 
-            type="text"
+        </>
+      }
+    >
+      <div className="mt-10 flex flex-wrap items-center gap-4">
+        <div className="relative min-w-0 flex-1 basis-72">
+          <Search
+            size={21}
+            className="pointer-events-none absolute left-6 top-1/2 -translate-y-1/2 text-soft"
+            aria-hidden="true"
+          />
+          <input
+            ref={search}
+            type="search"
+            className="field !min-h-[62px] !rounded-[32px] !pl-14 !text-[20px]"
             placeholder="Search by report name, doctor, or diagnosis..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-14 bg-card/50 border rounded-[24px] pl-12 pr-6 text-sm focus:ring-2 focus:ring-primary/20 transition-all outline-none"
+            aria-label="Search reports, meds, doctors"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2 bg-muted/30 p-1.5 rounded-[20px] border">
-           {["all", "report", "medication", "visit"].map((f) => (
-             <button
-               key={f}
-               onClick={() => setActiveFilter(f)}
-               className={cn(
-                 "px-5 py-2 text-xs font-bold uppercase tracking-widest rounded-xl transition-all",
-                 activeFilter === f ? "bg-white shadow-sm text-primary" : "text-muted-foreground hover:text-foreground"
-               )}
-             >
-               {f}
-             </button>
-           ))}
-        </div>
+        <Choices label="Show" options={filters} value={filter} onChange={setFilter} />
       </div>
 
-      {/* ─── Timeline ─────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        {/* Sidebar Info */}
-        <div className="space-y-6">
-          <HealthCard padding="md" className="space-y-4">
-             <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-health-sky/10 text-health-sky flex items-center justify-center">
-                   <History size={20} />
-                </div>
-                <h4 className="font-bold text-sm">Patient Since</h4>
-             </div>
-             <p className="text-2xl font-bold font-outfit">{getPatientSince()}</p>
-             <div className="space-y-2 border-t pt-4">
-                <div className="flex justify-between text-xs font-bold text-muted-foreground uppercase tracking-widest">
-                   <span>Reports</span>
-                   <span className="text-foreground">{totalReports}</span>
-                </div>
-                <div className="flex justify-between text-xs font-bold text-muted-foreground uppercase tracking-widest">
-                   <span>Visits</span>
-                   <span className="text-foreground">{totalVisits}</span>
-                </div>
-             </div>
-          </HealthCard>
-
-          <HealthCard variant="glass" className="bg-primary/5 border-primary/10">
-             <div className="flex items-start gap-3">
-               <Share2 className="text-primary mt-1" size={18} />
-               <div>
-                 <h4 className="text-sm font-bold">Share Records</h4>
-                 <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-                   Generate a secure, time-limited link to share specific reports with your doctor.
-                 </p>
-                 <Button variant="link" className="p-0 h-auto text-primary text-[11px] font-bold mt-2">Manage Access</Button>
-               </div>
-             </div>
-          </HealthCard>
+      {loading ? (
+        <div className="mt-10">
+          <RowsSkeleton n={5} label="Loading patient health timeline" />
         </div>
-
-        {/* Timeline Events */}
-        <div className="lg:col-span-3">
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-32 space-y-4">
-              <Loader2 className="animate-spin text-primary" size={36} />
-              <p className="text-sm font-bold text-muted-foreground">Loading patient health timeline...</p>
-            </div>
-          ) : sortedYears.length > 0 ? (
-            <div className="space-y-12">
-              {sortedYears.map((year) => (
-                <div key={year} className="space-y-6 relative">
-                  <div className="absolute left-[23px] top-10 bottom-0 w-0.5 bg-muted/40" />
-                  
-                  <div className="flex items-center gap-3 px-1">
-                     <div className="w-12 h-12 rounded-full border-2 border-muted flex items-center justify-center bg-background z-10">
-                        <span className="text-xs font-bold">{year}</span>
-                     </div>
-                     <div className="h-[2px] flex-1 bg-muted/30" />
-                  </div>
-
-                  <div className="pl-4 space-y-4">
-                     {eventsByYear[year].map((event) => (
-                        <div key={event.id} className="relative pl-10">
-                           <div className="absolute left-[-23px] top-6 w-3 h-3 rounded-full border-2 border-white shadow-sm z-10 bg-primary" />
-                           <TimelineEventCard event={event} onPinToggle={handlePinToggle} />
-                        </div>
-                     ))}
-                  </div>
-                </div>
+      ) : failed ? (
+        <div className="mt-10">
+          <Empty
+            title="I could not open the drawer"
+            action={<Button onClick={load}>Try again</Button>}
+          >
+            The connection to your records did not work. Nothing is lost.
+          </Empty>
+        </div>
+      ) : (
+        <>
+          {shownPapers.length > 0 && (
+            <ul className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+              {shownPapers.map((p, i) => (
+                <PaperCard key={p.id} paper={p} turn={[-1.2, 0.8, -0.5][i % 3]!} />
               ))}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
-              <div className="w-16 h-16 rounded-full bg-muted/30 flex items-center justify-center text-muted-foreground">
-                 <Search size={32} />
-              </div>
-              <p className="text-sm font-bold text-muted-foreground">No records found matching your query.</p>
-            </div>
+            </ul>
           )}
-        </div>
-      </div>
-    </div>
+
+          <div className="grid gap-x-20 lg:grid-cols-[2.4fr_1fr]">
+            <div>
+              {shown.length || shownPapers.length ? (
+                byYear(shown).map(([year, list]) => (
+                  <Section key={year} title={year}>
+                    <ul className="rows">
+                      {list.map((e) => (
+                        <EventRow key={e.id} event={e} onPin={pin} />
+                      ))}
+                    </ul>
+                  </Section>
+                ))
+              ) : (
+                <div className="mt-10">
+                  <Empty title={q ? 'I cannot find that' : 'Nothing here yet'}>
+                    {q
+                      ? 'No records found matching your query.'
+                      : 'Add a report or a prescription and it appears here, with the date on it.'}
+                  </Empty>
+                </div>
+              )}
+            </div>
+
+            <div>
+              {events.length > 0 && (
+                <Section title="In the drawer">
+                  <dl className="rows">
+                    {[
+                      ['Patient Since', oldest ? format(new Date(oldest), 'MMM yyyy') : '–'],
+                      ['Reports', count('report')],
+                      ['Visits', count('visit')],
+                    ].map(([k, v]) => (
+                      <div key={k} className="row justify-between">
+                        <dt>{k}</dt>
+                        <dd className="h2">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Section>
+              )}
+              <Section title="Share Records">
+                <p>
+                  Generate a secure, time-limited link to share specific reports with your doctor.
+                </p>
+                <Link href="/family/permissions" className="link mt-4 inline-block">
+                  Manage Access
+                </Link>
+              </Section>
+            </div>
+          </div>
+        </>
+      )}
+    </Page>
+  );
+}
+
+function PaperCard({ paper: p, turn }: { paper: any; turn: number }) {
+  const tests: any[] = p.ocrResult?.structuredData?.tests ?? [];
+  const meds: any[] = p.ocrResult?.structuredData?.medications ?? [];
+  const lines = tests.length
+    ? tests.map((t) => `${t.parameter || t.test_name || t.name}: ${t.value} ${t.unit || ''}`)
+    : meds.map((m) => [m.name, m.dosage, m.frequency].filter(Boolean).join(', '));
+  const state =
+    p.ocrStatus === 'FAILED'
+      ? 'I could not read this one'
+      : p.ocrStatus && p.ocrStatus !== 'COMPLETED'
+        ? 'Still reading'
+        : p.aiSummaryStatus === 'WITHHELD'
+          ? 'Summary needs your consent'
+          : '';
+  return (
+    <li>
+      <Link
+        href={`/reports/${p.id}`}
+        className="sheet flex min-h-[250px] flex-col transition-transform duration-300 hover:!rotate-0"
+        style={{ transform: `rotate(${turn}deg)` }}
+      >
+        <span className="small">
+          {format(new Date(p.documentDate || p.createdAt), 'd MMMM yyyy')}
+        </span>
+        <span className="h2 mt-1">{p.title || 'Untitled paper'}</span>
+        <span className="mt-4 block flex-1 space-y-1.5 italic">
+          {lines.slice(0, 3).map((l, i) => (
+            <span key={i} className="block truncate">
+              {l}
+            </span>
+          ))}
+          {lines.length > 3 && (
+            <span className="small not-italic">and {lines.length - 3} more</span>
+          )}
+        </span>
+        {state && <span className="mt-4 self-start bg-note px-2 py-1">{state}</span>}
+        <span className="small mt-3">
+          {[paperKind(p.documentType), p.providerName].filter(Boolean).join(', ')}
+        </span>
+      </Link>
+    </li>
   );
 }

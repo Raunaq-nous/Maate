@@ -1,157 +1,398 @@
 // ============================================
-// Maate Web — OCR Review Page
-// Final validation workflow
+// Maate Web — Check what was read
+// The paper says one thing, the machine read another: a person decides
 // ============================================
 
-"use client";
+'use client';
 
-import React, { useState } from "react";
-import { ArrowLeft, CheckCircle2, ShieldCheck, FileText } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { OCRReviewCard } from "@/components/dashboard/ocr-review-card";
-import { HealthCard } from "@/components/ui/health-card";
+import { Empty, Page, Section } from '@/components/kitchen/kit';
+import { Button } from '@/components/ui/button';
+import { Field, Select } from '@/components/ui/field';
+import { RowsSkeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/hooks/use-toast';
+import apiClient from '@/lib/api';
+import { BOXES, boxOf } from '@/lib/boxes';
+import { mealFrom, timesFrom } from '@/lib/timing';
+import { cn } from '@/lib/utils';
+import { Plus, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
-const initialMeds = [
-  { 
-    id: "1", 
-    name: "Metformin", 
-    originalName: "Metform-500", 
-    dosage: "500mg", 
-    timing: "Twice daily after meals", 
-    confidence: 0.95 
+interface Row {
+  id: string;
+  name: string;
+  originalName: string;
+  dosage: string;
+  timing: string;
+  times: string[];
+  meal: string;
+  confidence: number | null;
+  checked: boolean;
+}
+
+const FREQUENCY = ['', 'ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY', 'FOUR_TIMES'];
+const SURE = 0.8;
+
+const row = (m: any, i: number): Row => {
+  const timing = [m.frequency || m.timing, m.instructions].filter(Boolean).join(', ');
+  const confidence = typeof m.confidence === 'number' ? m.confidence : null;
+  return {
+    id: `r${i}`,
+    name: m.name || '',
+    originalName: m.originalName || m.name || '',
+    dosage: m.dosage || '',
+    timing,
+    times: timesFrom(timing),
+    meal: mealFrom(timing),
+    confidence,
+    checked: confidence === null || confidence >= SURE,
+  };
+};
+
+const EXAMPLE = [
+  {
+    name: 'Metformin',
+    originalName: 'Metform-500',
+    dosage: '500mg',
+    timing: 'Twice daily after meals',
+    confidence: 0.95,
   },
-  { 
-    id: "2", 
-    name: "Atorvastatin", 
-    originalName: "Atorvas 20", 
-    dosage: "20mg", 
-    timing: "Once daily at night", 
-    confidence: 0.72 
+  {
+    name: 'Atorvastatin',
+    originalName: 'Atorvas 20',
+    dosage: '20mg',
+    timing: 'Once daily at night',
+    confidence: 0.72,
   },
-  { 
-    id: "3", 
-    name: "Lisinopril", 
-    originalName: "Lisin 10mg", 
-    dosage: "10mg", 
-    timing: "Once daily morning", 
-    confidence: 0.88 
-  }
+  {
+    name: 'Lisinopril',
+    originalName: 'Lisin 10mg',
+    dosage: '10mg',
+    timing: 'Once daily morning',
+    confidence: 0.88,
+  },
 ];
 
 export default function OCRReviewPage() {
   const router = useRouter();
-  const [meds, setMeds] = useState(initialMeds);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { toast } = useToast();
+  const [docId, setDocId] = useState<string | null>(null);
+  const [doc, setDoc] = useState<any>(null);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [have, setHave] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
 
-  const handleUpdate = (id: string, updates: any) => {
-    setMeds(prev => prev.map(m => m.id === id ? { ...m, ...updates } : m));
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('doc');
+    setDocId(id);
+    if (!id) {
+      setDoc({ title: 'Lab_Report_May_2026.pdf' });
+      setRows(EXAMPLE.map(row));
+      setLoading(false);
+      return;
+    }
+    Promise.allSettled([
+      apiClient.get(`/documents/${id}`),
+      apiClient.get('/reminders/active'),
+    ]).then(([d, r]) => {
+      if (d.status === 'fulfilled') {
+        const found = d.value.data?.data;
+        setDoc(found);
+        setRows((found?.ocrResult?.structuredData?.medications ?? []).map(row));
+      }
+      if (r.status === 'fulfilled')
+        setHave(
+          (r.value.data?.data?.meds ?? []).map((m: any) => m.medicineName.trim().toLowerCase()),
+        );
+      setLoading(false);
+    });
+  }, []);
+
+  const example = !docId;
+  const update = (id: string, updates: Partial<Row>) =>
+    setRows((prev) => prev.map((m) => (m.id === id ? { ...m, ...updates } : m)));
+  const unsure = rows.filter((r) => !r.checked).length;
+  const incomplete = (r: Row) => !r.name.trim() || !r.times.length || r.times.some((t) => !t);
+
+  const approve = async () => {
+    setTried(true);
+    if (rows.some(incomplete) || unsure) {
+      toast({
+        title: 'Not yet',
+        description: unsure
+          ? 'Look at the ones marked in yellow first.'
+          : 'Every medicine needs a name and a time.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setSaving(true);
+    const results = await Promise.allSettled(
+      rows.map((r) => {
+        const timesOfDay = [...new Set(r.times)].sort();
+        return apiClient.post('/reminders', {
+          medicineName: r.name.trim(),
+          dosage: r.dosage,
+          frequency: FREQUENCY[timesOfDay.length] ?? 'CUSTOM',
+          timesOfDay,
+          mealRelation: r.meal,
+          instructions: '',
+        });
+      }),
+    );
+    setSaving(false);
+    const left = rows.filter((_, i) => results[i]!.status === 'rejected');
+    if (left.length) {
+      setRows(left);
+      toast({
+        title: `${left.length} of ${rows.length} could not be saved`,
+        description: 'The ones still on this page are not in the boxes yet. Try them again.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    toast({ title: 'They are in the boxes', description: 'Your schedule is updated.' });
+    router.push('/reminders');
   };
 
-  const handleDelete = (id: string) => {
-    setMeds(prev => prev.filter(m => m.id !== id));
-  };
-
-  const handleApprove = () => {
-    setIsSubmitting(true);
-    // Simulate API call
-    setTimeout(() => {
-      setIsSubmitting(false);
-      router.push("/dashboard");
-    }, 1500);
-  };
+  const back = docId
+    ? { href: `/reports/${docId}`, label: 'Back to the paper' }
+    : { href: '/records', label: 'Papers' };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-20">
-      {/* ─── Header & Progress ────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-center gap-4">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="rounded-xl h-10 w-10 text-muted-foreground"
-            onClick={() => router.back()}
-          >
-            <ArrowLeft size={20} />
-          </Button>
+    <Page
+      title={
+        loading
+          ? 'Reading…'
+          : unsure
+            ? `I am not sure about ${unsure === 1 ? 'one of these' : `${unsure} of these`}`
+            : 'Is this right?'
+      }
+      lede="Verify the medicines extracted from your report. Nothing goes into a box before you say so."
+      back={back}
+    >
+      {example && !loading && (
+        <p className="sticky-note mt-8 inline-block">
+          This is an example. Open a prescription in{' '}
+          <Link href="/records" className="link">
+            Papers
+          </Link>{' '}
+          to check a real one.
+        </p>
+      )}
+      {loading ? (
+        <RowsSkeleton n={3} />
+      ) : (
+        <div className="mt-10 grid gap-x-16 gap-y-12 lg:grid-cols-[1fr_340px]">
           <div>
-            <h1 className="text-3xl font-bold font-outfit tracking-tight">Review Extraction</h1>
-            <p className="text-muted-foreground">Verify the medicines extracted from your report.</p>
-          </div>
-        </div>
-        
-        <div className="flex items-center gap-2 bg-health-normal/5 text-health-normal px-4 py-2 rounded-2xl border border-health-normal/10">
-          <CheckCircle2 size={18} />
-          <span className="text-sm font-bold">Extraction Complete</span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left: Review List */}
-        <div className="lg:col-span-2 space-y-6">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="font-bold font-outfit text-lg">Detected Medications ({meds.length})</h3>
-              <Button variant="ghost" size="sm" className="text-primary font-bold">+ Add Missing</Button>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+              <h2 className="h2">Detected Medications ({rows.length})</h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setRows([
+                    ...rows,
+                    {
+                      id: `new${Date.now()}`,
+                      name: '',
+                      originalName: '',
+                      dosage: '',
+                      timing: '',
+                      times: ['08:00'],
+                      meal: 'ANY',
+                      confidence: null,
+                      checked: true,
+                    },
+                  ])
+                }
+              >
+                <Plus size={18} aria-hidden="true" />
+                Add Missing
+              </Button>
             </div>
-            
-            <div className="grid gap-4">
-              {meds.map((med) => (
-                <OCRReviewCard 
-                  key={med.id} 
-                  medication={med} 
-                  onUpdate={(updates) => handleUpdate(med.id, updates)}
-                  onDelete={() => handleDelete(med.id)}
-                />
-              ))}
+
+            {rows.length ? (
+              <ul className="rows">
+                {rows.map((r) => (
+                  <li
+                    key={r.id}
+                    className={cn(
+                      'py-7',
+                      !r.checked && 'my-3 rounded-[22px] !border-0 bg-note px-6',
+                    )}
+                  >
+                    <div className="grid gap-4 sm:grid-cols-[1.5fr_1fr]">
+                      <Field
+                        label="Medicine"
+                        value={r.name}
+                        error={tried && !r.name.trim() ? 'Name is required' : undefined}
+                        onChange={(e) => update(r.id, { name: e.target.value })}
+                      />
+                      <Field
+                        label="Dosage"
+                        value={r.dosage}
+                        onChange={(e) => update(r.id, { dosage: e.target.value })}
+                      />
+                    </div>
+                    <div className="mt-4 grid items-end gap-4 sm:grid-cols-[1.5fr_1fr]">
+                      <fieldset>
+                        <legend className="label">
+                          Timing
+                          {r.times.length > 0 &&
+                            `: ${[...new Set(r.times.filter(Boolean).map((t) => BOXES[boxOf(t)]!.name.toLowerCase()))].join(' and ')} box`}
+                        </legend>
+                        <div className="flex flex-wrap gap-2">
+                          {r.times.map((t, i) => (
+                            <span key={i} className="flex items-center">
+                              <input
+                                type="time"
+                                aria-label={`Time ${i + 1}`}
+                                className="field !w-[170px]"
+                                value={t}
+                                onChange={(e) =>
+                                  update(r.id, {
+                                    times: r.times.map((x, j) => (j === i ? e.target.value : x)),
+                                  })
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                aria-label={`Remove ${t}`}
+                                onClick={() =>
+                                  update(r.id, { times: r.times.filter((_, j) => j !== i) })
+                                }
+                              >
+                                <X size={17} />
+                              </button>
+                            </span>
+                          ))}
+                          {r.times.length < 4 && (
+                            <Button
+                              variant="ghost"
+                              onClick={() =>
+                                update(r.id, {
+                                  times: [
+                                    ...r.times,
+                                    ['08:00', '14:00', '20:00', '22:00'].find(
+                                      (t) => !r.times.includes(t),
+                                    )!,
+                                  ],
+                                })
+                              }
+                            >
+                              <Plus size={18} aria-hidden="true" />
+                              {r.times.length ? 'Another time' : 'Choose a time'}
+                            </Button>
+                          )}
+                        </div>
+                      </fieldset>
+                      <Select
+                        label="Meal Relation"
+                        value={r.meal}
+                        onChange={(e) => update(r.id, { meal: e.target.value })}
+                      >
+                        <option value="ANY">Any Time</option>
+                        <option value="BEFORE_MEAL">Before Meal</option>
+                        <option value="AFTER_MEAL">After Meal</option>
+                        <option value="WITH_MEAL">With Meal</option>
+                        <option value="EMPTY_STOMACH">Empty Stomach</option>
+                      </Select>
+                    </div>
+                    {tried && !r.times.length && (
+                      <p className="small mt-2 !text-bad">Choose a time for this one.</p>
+                    )}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                      <p className="small max-w-[34em]">
+                        {r.originalName && (
+                          <>
+                            Original: “{r.originalName}
+                            {r.timing && `, ${r.timing}`}”.{' '}
+                          </>
+                        )}
+                        {r.confidence !== null && `${Math.round(r.confidence * 100)}% Confidence. `}
+                        {!r.checked &&
+                          'AI was unsure about this extraction. Please verify dosages carefully. '}
+                        {have.includes(r.name.trim().toLowerCase()) && (
+                          <strong className="font-medium text-bad">
+                            You already have {r.name} in your boxes. Adding it makes a second
+                            reminder.
+                          </strong>
+                        )}
+                      </p>
+                      <span className="flex gap-1.5">
+                        {!r.checked && (
+                          <Button size="sm" onClick={() => update(r.id, { checked: true })}>
+                            It is right now
+                          </Button>
+                        )}
+                        <button
+                          className="icon-btn hover:text-bad"
+                          aria-label={`Remove ${r.name || 'this medicine'}`}
+                          onClick={() => setRows(rows.filter((x) => x.id !== r.id))}
+                        >
+                          <Trash2 size={19} />
+                        </button>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Empty title="No medicines on this paper">
+                {doc
+                  ? 'If there should be one, add it yourself.'
+                  : 'I cannot find that paper. Go back and open it again.'}
+              </Empty>
+            )}
+
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Button onClick={approve} disabled={saving || !rows.length || example}>
+                {saving ? 'Saving to Health Vault...' : 'Approve & Update Schedule'}
+              </Button>
+              <Button asChild variant="ghost">
+                <Link href={back.href}>Cancel & Discard</Link>
+              </Button>
             </div>
           </div>
 
-          <div className="pt-6 border-t flex flex-col md:flex-row gap-4">
-            <Button 
-              variant="outline" 
-              className="flex-1 rounded-[20px] h-14 font-bold text-base border-2"
-              onClick={() => router.back()}
-            >
-              Cancel & Discard
-            </Button>
-            <Button 
-              className="flex-[2] rounded-[20px] h-14 font-bold text-base bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20"
-              onClick={handleApprove}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? "Saving to Health Vault..." : "Approve & Update Schedule"}
-            </Button>
-          </div>
-        </div>
-
-        {/* Right: Side Info */}
-        <div className="space-y-6">
-          <HealthCard variant="muted" className="border-dashed bg-muted/30">
-            <div className="flex flex-col items-center text-center p-4">
-              <div className="w-16 h-20 bg-white rounded-lg shadow-sm flex items-center justify-center border-2 border-primary/20 mb-4 overflow-hidden relative">
-                 <div className="absolute top-0 left-0 w-full h-1 bg-primary/20" />
-                 <FileText className="text-primary/40" size={32} />
+          <aside>
+            <div className="sheet tilt">
+              <p className="small">Source Document</p>
+              <p className="h2 mt-1 break-words">{doc?.title || 'Untitled paper'}</p>
+              <div className="mt-4 space-y-2 italic">
+                {rows
+                  .filter((r) => r.originalName)
+                  .map((r) => (
+                    <p key={r.id} className={cn(!r.checked && 'bg-note px-1')}>
+                      {[r.originalName, r.timing].filter(Boolean).join(', ')}
+                    </p>
+                  ))}
               </div>
-              <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-1">Source Document</p>
-              <h4 className="text-sm font-bold truncate max-w-[150px]">Lab_Report_May_2026.pdf</h4>
-              <Button variant="link" className="text-primary text-xs font-bold mt-2 h-auto p-0">View Original</Button>
+              {doc?.fileUrl && (
+                <a
+                  className="link mt-5 inline-block"
+                  href={doc.fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  View Original
+                </a>
+              )}
             </div>
-          </HealthCard>
-
-          <HealthCard variant="glass" className="bg-primary/5 border-primary/10">
-            <div className="flex items-start gap-3">
-               <ShieldCheck className="text-primary shrink-0" size={20} />
-               <div className="space-y-1">
-                 <h4 className="text-sm font-bold">Automatic Scheduling</h4>
-                 <p className="text-[11px] text-muted-foreground leading-relaxed">
-                   Approved medicines will be added to your daily schedule and medication adherence tracker automatically.
-                 </p>
-               </div>
-            </div>
-          </HealthCard>
+            <Section title="Automatic Scheduling" className="!mt-12">
+              <p>
+                Approved medicines will be added to your daily schedule and medication adherence
+                tracker automatically.
+              </p>
+            </Section>
+          </aside>
         </div>
-      </div>
-    </div>
+      )}
+    </Page>
   );
 }
