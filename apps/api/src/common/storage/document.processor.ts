@@ -104,7 +104,8 @@ export class DocumentProcessor {
       const response = await firstValueFrom(
         this.http.post<any>(`${this.ocrServiceUrl}/api/v1/ocr/upload`, form, {
           headers: form.getHeaders(),
-          timeout: 30000,
+          // A scanned PDF of 20 pages takes a while
+          timeout: 180000,
         }),
       );
 
@@ -114,6 +115,13 @@ export class DocumentProcessor {
       }
 
       const processingTimeMs = Date.now() - startTime;
+
+      // The upload type is guessed from the file name (a phone photo is "IMG_1234.jpg").
+      // Trust the content when the reader is clear about it.
+      const detectedType = (
+        { lab_report: 'LAB_REPORT', prescription: 'PRESCRIPTION' } as const
+      )[ocrData.structured_data?.metadata?.detected_type as 'lab_report' | 'prescription'];
+      if (detectedType) data.documentType = detectedType;
 
       // 4. Save OCR results
       await this.prisma.ocrResult.upsert({
@@ -137,7 +145,7 @@ export class DocumentProcessor {
 
       await this.prisma.document.update({
         where: { id: data.documentId },
-        data: { ocrStatus: 'COMPLETED' },
+        data: { ocrStatus: 'COMPLETED', ...(detectedType && { documentType: detectedType }) },
       });
 
       this.logger.log(`AI OCR completed: doc=${data.documentId} in ${processingTimeMs}ms`);
@@ -232,6 +240,18 @@ export class DocumentProcessor {
       const ocr = await this.prisma.ocrResult.findUnique({ where: { documentId: data.documentId } });
       if (!ocr || (!ocr.rawText && !ocr.structuredData)) {
         this.logger.error(`OCR result missing or empty for doc=${data.documentId}, cannot generate summary`);
+        await this.prisma.document.update({
+          where: { id: data.documentId },
+          data: { aiSummaryStatus: 'FAILED' },
+        });
+        return;
+      }
+
+      // Handwriting we could not read is noise. A language model would turn it into
+      // a confident story about medicines nobody prescribed.
+      const read = ocr.structuredData as { metadata?: { count?: number } } | null;
+      if (read?.metadata?.count === 0 && (ocr.confidenceScore ?? 1) < 0.6) {
+        this.logger.warn(`Text too unclear to summarize for doc=${data.documentId}`);
         await this.prisma.document.update({
           where: { id: data.documentId },
           data: { aiSummaryStatus: 'FAILED' },

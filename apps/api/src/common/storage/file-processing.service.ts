@@ -32,7 +32,11 @@ export class FileProcessingService {
     );
 
     await this.processingQueue.add('process-document', job, {
-      jobId: `doc-${job.documentId}`,
+      // Bull silently drops a job whose id it has seen, so a later run
+      // (a summary after consent) needs an id of its own
+      jobId: job.pipeline.includes('ocr')
+        ? `doc-${job.documentId}`
+        : `doc-${job.documentId}-${job.pipeline.join('-')}-${Date.now()}`,
       attempts: 3,
       backoff: {
         type: 'exponential',

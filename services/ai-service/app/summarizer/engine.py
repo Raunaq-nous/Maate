@@ -1,6 +1,7 @@
 """AI Summarization Engine — Patient-friendly clinical report summarizer with safety guardrails."""
 import json
 import logging
+import re
 from openai import AsyncOpenAI
 from app.config import settings
 
@@ -101,6 +102,9 @@ class SummarizerEngine:
             param = str(finding.get("parameter", "")).strip().lower()
             val_str = str(finding.get("value", "")).strip()
 
+            # "Fasting Glucose" and "Total Cholesterol" share the limits of the plain name
+            param = re.sub(r"\b(fasting|random|total|serum|blood|plasma)\b", "", param).strip()
+
             if param in PHYSIOLOGICAL_BOUNDS:
                 bounds = PHYSIOLOGICAL_BOUNDS[param]
                 is_suspicious = False
@@ -131,7 +135,11 @@ class SummarizerEngine:
         # Sanitize risk_flags: demote critical flags on flagged OCR artifact parameters
         sanitized_risk_flags = []
         for flag in risk_flags:
-            flag_param = str(flag.get("parameter", "")).strip().lower()
+            flag_param = re.sub(
+                r"\b(fasting|random|total|serum|blood|plasma)\b",
+                "",
+                str(flag.get("parameter", "")).lower(),
+            ).strip()
             if flag_param in flagged_params:
                 flag["severity"] = "needs_verification"
                 flag["recommendation"] = (

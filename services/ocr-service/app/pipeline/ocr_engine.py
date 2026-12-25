@@ -1,60 +1,86 @@
-"""OCR Engine — Tesseract with Google Vision fallback."""
+"""OCR Engine — Tesseract, with Google Vision for handwriting when a key is set."""
+import base64
+import io
 import logging
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# (line of text, confidence 0-1)
+Line = tuple[str, float]
+
+VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
+
 
 class OCREngine:
-    """Dual-engine OCR with automatic fallback."""
+    """Reads one page image into lines, each with its own confidence."""
 
     def __init__(self):
         self.engine_name = "tesseract"
-        self.confidence_threshold = 0.6
+        # Tesseract cannot read handwriting: it scores about 0.6 on it, and 0.85+ on print
+        self.confidence_threshold = 0.8
 
-    def extract(self, image_data: bytes) -> tuple[str, float]:
-        """
-        Extract text using Tesseract, fallback to Google Vision if confidence < threshold and API key is set.
+    def extract(self, image_data: bytes) -> list[Line]:
+        lines = self._tesseract_extract(image_data)
+        if mean_confidence(lines) < self.confidence_threshold and settings.GOOGLE_VISION_API_KEY:
+            try:
+                lines = self._google_vision_extract(image_data)
+                self.engine_name = "google_vision"
+            except Exception as e:
+                # No URL or body here: it could carry the key or patient data
+                logger.error(f"Google Vision failed, keeping Tesseract result: {type(e).__name__}")
+        return lines
 
-        Returns: (raw_text, confidence_score)
-        """
-        # Primary: Tesseract
-        text, confidence = self._tesseract_extract(image_data)
-
-        if (not text or confidence < self.confidence_threshold) and settings.GOOGLE_VISION_API_KEY:
-            logger.info(f"Tesseract confidence {confidence:.2f} < {self.confidence_threshold}, falling back to Google Vision")
-            text, confidence = self._google_vision_extract(image_data)
-            self.engine_name = "google_vision"
-
-        return text, confidence
-
-    def _tesseract_extract(self, image_data: bytes) -> tuple[str, float]:
-        """Extract using Tesseract 5.x."""
+    def _tesseract_extract(self, image_data: bytes) -> list[Line]:
         from PIL import Image
-        import io
         import pytesseract
-        import pandas as pd
 
-        try:
-            image = Image.open(io.BytesIO(image_data))
-            
-            # Get detailed OCR data including confidence with 300 DPI assumption
-            data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT, config="--dpi 300")
-            
-            # Filter out empty strings and calculate mean confidence
-            confidences = [int(conf) for conf in data['conf'] if conf != -1]
-            avg_confidence = sum(confidences) / len(confidences) / 100.0 if confidences else 0.0
-            
-            # Extract full text
-            text = pytesseract.image_to_string(image, config="--dpi 300")
-            
-            return text.strip(), avg_confidence
-        except Exception as e:
-            logger.error(f"Tesseract extraction failed: {e}")
-            return "", 0.0
+        data = pytesseract.image_to_data(
+            Image.open(io.BytesIO(image_data)),
+            lang=settings.TESSERACT_LANG,
+            output_type=pytesseract.Output.DICT,
+            # psm 6 keeps a table row on one line, so a value stays next to its test
+            config="--dpi 300 --psm 6",
+        )
+        rows: dict[tuple, list[tuple[str, float]]] = {}
+        for i, word in enumerate(data["text"]):
+            conf = float(data["conf"][i])
+            if word.strip() and conf >= 0:
+                key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+                rows.setdefault(key, []).append((word, conf / 100))
+        # A line is only as sure as its least sure word: one wrong digit is a wrong dose
+        return [
+            (" ".join(w for w, _ in words), min(c for _, c in words)) for words in rows.values()
+        ]
 
-    def _google_vision_extract(self, image_data: bytes) -> tuple[str, float]:
-        """Fallback extraction using Google Cloud Vision API."""
-        # TODO: Implement with google-cloud-vision
-        return "Sample extracted text", 0.92
+    def _google_vision_extract(self, image_data: bytes) -> list[Line]:
+        import httpx
+
+        response = httpx.post(
+            VISION_URL,
+            headers={"X-Goog-Api-Key": settings.GOOGLE_VISION_API_KEY},
+            json={
+                "requests": [
+                    {
+                        "image": {"content": base64.b64encode(image_data).decode()},
+                        "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
+                    }
+                ]
+            },
+            timeout=30,
+        )
+        response.raise_for_status()
+        result = response.json()["responses"][0]
+        if "error" in result:
+            raise RuntimeError("vision error")
+        annotation = result.get("fullTextAnnotation", {})
+        scores = [p["confidence"] for p in annotation.get("pages", []) if "confidence" in p]
+        # Vision is only asked about pages that are hard to read, so it never counts as sure:
+        # a person has to confirm these before they become reminders
+        confidence = min([0.79, *scores])
+        return [(t, confidence) for t in annotation.get("text", "").splitlines() if t.strip()]
+
+
+def mean_confidence(lines: list[Line]) -> float:
+    return sum(c for _, c in lines) / len(lines) if lines else 0.0

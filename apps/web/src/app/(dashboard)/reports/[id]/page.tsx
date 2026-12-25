@@ -338,6 +338,18 @@ export default function ReportSummaryPage() {
             </Section>
           )}
 
+          {doc.documentType === 'PRESCRIPTION' && doc.ocrStatus === 'COMPLETED' && !meds.length && (
+            <Section title="I could not read the medicines">
+              <p className="max-w-[34em]">
+                This often happens with handwriting. The photo is saved. Copy the medicines from the
+                paper yourself, and ask the pharmacist if a word is not clear.
+              </p>
+              <Button asChild className="no-print mt-6">
+                <Link href={`/reports/review?doc=${id}`}>Add them by hand</Link>
+              </Button>
+            </Section>
+          )}
+
           {meds.length > 0 && (
             <Section title="Detected Medications" aside={`${meds.length} on this paper`}>
               <ul className="rows">

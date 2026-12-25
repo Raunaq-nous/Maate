@@ -169,6 +169,7 @@ services:
     restart: unless-stopped
     environment:
       - NODE_ENV=staging
+      - TRUST_PROXY_HOPS=1 # Caddy
       - APP_PORT=3000
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0

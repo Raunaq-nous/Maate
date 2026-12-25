@@ -49,7 +49,7 @@ jobs:
             docker compose -f docker-compose.staging.yml up -d --remove-orphans
             
             echo "[$(date -u)] Running database migrations..."
-            docker compose -f docker-compose.staging.yml exec -T api pnpm prisma:migrate:deploy
+            docker compose -f docker-compose.staging.yml exec -T api sh -c 'cd ../../packages/database && node_modules/.bin/prisma migrate deploy'
             
             echo "[$(date -u)] Checking container health..."
             docker compose -f docker-compose.staging.yml ps

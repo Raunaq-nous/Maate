@@ -75,6 +75,38 @@ describe('DocumentProcessor (BullMQ OCR & AI Summarization Pipeline)', () => {
   });
 
   describe('handleProcess & Pipeline Execution', () => {
+    const job = (pipeline: string[], documentType = 'OTHER'): any => ({
+      id: 'j',
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+      data: { documentId: 'doc-1', userId: 'user-1', fileKey: 'k', fileName: 'IMG_1.jpg', contentType: 'image/jpeg', documentType, pipeline },
+    });
+
+    it('should correct the document type from what the reader found', async () => {
+      http.post.mockReturnValueOnce(
+        of({ data: { data: { raw_text: 'x', confidence_score: 0.9, engine_used: 'tesseract', structured_data: { metadata: { count: 3, detected_type: 'prescription' } } } } }),
+      );
+      await processor.handleProcess(job(['ocr']));
+      expect(prisma.document.update).toHaveBeenCalledWith({
+        where: { id: 'doc-1' },
+        data: { ocrStatus: 'COMPLETED', documentType: 'PRESCRIPTION' },
+      });
+    });
+
+    it('should not send unreadable text to the AI service', async () => {
+      prisma.ocrResult.findUnique.mockResolvedValue({
+        rawText: 'Sal. Ubervestatin Ong',
+        confidenceScore: 0.5,
+        structuredData: { metadata: { count: 0 } },
+      });
+      await processor.handleProcess(job(['ai_summary'], 'PRESCRIPTION'));
+      expect(http.post).not.toHaveBeenCalled();
+      expect(prisma.document.update).toHaveBeenCalledWith({
+        where: { id: 'doc-1' },
+        data: { aiSummaryStatus: 'FAILED' },
+      });
+    });
+
     it('should correctly propagate normalized document_type and complete OCR & AI summary', async () => {
       const mockJob: any = {
         id: 'job-1',

@@ -119,7 +119,9 @@ function UploadItem({
     idle: 'Waiting',
     uploading: `Uploading... ${f.progress}%`,
     processing: 'AI Extracting Data...',
-    completed: 'Successfully Processed',
+    completed: f.found
+      ? `Read. ${f.found} ${f.found === 1 ? 'line' : 'lines'} found, please check them`
+      : 'Saved, but I could not pick out any values or medicines',
     error: f.error,
   }[f.status];
   const busy = f.status === 'uploading' || f.status === 'processing';

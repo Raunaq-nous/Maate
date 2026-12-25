@@ -3,13 +3,14 @@
 # ============================================
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 import os
 
 from app.pipeline.preprocessor import ImagePreprocessor
-from app.pipeline.ocr_engine import OCREngine
+from app.pipeline.ocr_engine import OCREngine, mean_confidence
 from app.pipeline.ner_extractor import MedicalNERExtractor
 from app.pipeline.postprocessor import PostProcessor
 from app.config import settings
@@ -40,6 +41,29 @@ app.add_middleware(
 )
 
 
+def read_document(content: bytes, content_type: str | None, document_type: str) -> dict:
+    """File → pages → lines → lab results and medicines."""
+    engine = OCREngine()
+    lines: list[tuple[str, float]] = []
+    needed_ocr = False
+    for page in ImagePreprocessor().pages(content, content_type):
+        if isinstance(page, str):
+            lines += [(text, 1.0) for text in page.splitlines() if text.strip()]
+        else:
+            needed_ocr = True
+            lines += engine.extract(page)
+    if not lines:
+        raise HTTPException(422, "Could not find readable text in this document")
+
+    entities = MedicalNERExtractor().extract(lines)
+    return {
+        "raw_text": "\n".join(text for text, _ in lines),
+        "structured_data": PostProcessor().structure(entities, document_type),
+        "confidence_score": mean_confidence(lines),
+        "engine_used": engine.engine_name if needed_ocr else "pdf_text",
+    }
+
+
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "service": "ocr-service"}
@@ -67,33 +91,7 @@ async def extract_upload(
         if not content:
             raise HTTPException(400, "Empty file uploaded")
         
-        # Step 1: Preprocess
-        preprocessor = ImagePreprocessor()
-        processed = preprocessor.process(content, file.content_type)
-
-        # Step 2: OCR
-        engine = OCREngine()
-        raw_text, confidence = engine.extract(processed)
-
-        if not raw_text or not raw_text.strip():
-            raise HTTPException(422, "OCR engine could not extract readable text from document")
-
-        # Step 3: Medical NER
-        ner = MedicalNERExtractor()
-        entities = ner.extract(raw_text, document_type)
-
-        # Step 4: Post-process
-        postprocessor = PostProcessor()
-        structured = postprocessor.structure(entities, document_type)
-
-        return {
-            "data": {
-                "raw_text": raw_text,
-                "structured_data": structured,
-                "confidence_score": confidence,
-                "engine_used": engine.engine_name,
-            }
-        }
+        return {"data": await run_in_threadpool(read_document, content, file.content_type, document_type)}
     except HTTPException:
         raise
     except Exception as e:
@@ -117,31 +115,13 @@ async def extract_document(request: OCRExtractRequest):
             content = response.content
             content_type = response.headers.get("content-type", "application/octet-stream")
 
-        # Step 1: Preprocess image
-        preprocessor = ImagePreprocessor()
-        processed = preprocessor.process(content, content_type)
-
-        # Step 2: Run OCR
-        engine = OCREngine()
-        raw_text, confidence = engine.extract(processed)
-
-        # Step 3: Medical NER
-        ner = MedicalNERExtractor()
-        entities = ner.extract(raw_text, request.document_type)
-
-        # Step 4: Post-process & structure
-        postprocessor = PostProcessor()
-        structured = postprocessor.structure(entities, request.document_type)
-
         return {
-            "data": {
-                "raw_text": raw_text,
-                "structured_data": structured,
-                "confidence_score": confidence,
-                "engine_used": engine.engine_name,
-                "entities_found": len(entities),
-            }
+            "data": await run_in_threadpool(
+                read_document, content, content_type.split(";")[0], request.document_type
+            )
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"OCR extraction failed for doc {request.document_id}: {e}")
         raise HTTPException(500, f"OCR extraction failed: {str(e)}")
@@ -154,18 +134,14 @@ async def extract_batch(files: list[UploadFile] = File(...)):
     for file in files[:10]:  # Max 10 files per batch
         try:
             content = await file.read()
-            preprocessor = ImagePreprocessor()
-            processed = preprocessor.process(content, file.content_type)
-
-            engine = OCREngine()
-            raw_text, confidence = engine.extract(processed)
+            result = await run_in_threadpool(read_document, content, file.content_type, "other")
 
             results.append(
                 {
                     "filename": file.filename,
                     "status": "completed",
-                    "confidence": confidence,
-                    "text_length": len(raw_text),
+                    "confidence": result["confidence_score"],
+                    "text_length": len(result["raw_text"]),
                 }
             )
         except Exception as e:

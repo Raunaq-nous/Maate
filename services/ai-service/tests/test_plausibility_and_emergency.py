@@ -115,3 +115,15 @@ async def test_chatbot_non_emergency_query_passthrough():
     )
 
     assert response["metadata"].get("is_emergency", False) is False
+
+
+@pytest.mark.parametrize("name", ["Fasting Glucose", "Serum Creatinine", "Total Cholesterol"])
+def test_plausibility_covers_names_as_printed_on_reports(name):
+    result = SummarizerEngine._apply_plausibility_safety_net(
+        {
+            "key_findings": [{"parameter": name, "value": "5000", "unit": "mg/dL", "status": "critical"}],
+            "risk_flags": [{"parameter": name, "severity": "critical"}],
+        }
+    )
+    assert result["key_findings"][0]["status"] == "needs_verification"
+    assert result["risk_flags"][0]["severity"] == "needs_verification"

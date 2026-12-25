@@ -24,7 +24,7 @@ export class DocumentController {
   ) {}
 
   @Post('upload-url')
-  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get a signed S3 URL for document upload' })
   @ApiResponse({ status: 200, description: 'Returns signed URL and file key' })
@@ -83,7 +83,7 @@ export class DocumentController {
     @Param('id') id: string,
     @Req() req: Request,
   ) {
-    const result = await this.documentService.getOcrResult(id);
+    const result = await this.documentService.getOcrResult(user.sub, id);
     await this.audit.record({
       userId: user.sub,
       action: AuditAction.PHI_VIEW,
@@ -101,7 +101,7 @@ export class DocumentController {
     @Param('id') id: string,
     @Req() req: Request,
   ) {
-    const summary = await this.documentService.getAiSummary(id);
+    const summary = await this.documentService.getAiSummary(user.sub, id);
     await this.audit.record({
       userId: user.sub,
       action: AuditAction.PHI_VIEW,

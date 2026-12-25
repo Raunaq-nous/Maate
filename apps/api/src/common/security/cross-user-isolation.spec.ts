@@ -127,6 +127,28 @@ describe('Cross-User Data Isolation (Security & HIPAA Partitioning)', () => {
       await expect(documentService.findById(USER_B, 'doc-priya-1')).rejects.toThrow(NotFoundException);
     });
 
+    it.each(['getOcrResult', 'getAiSummary'] as const)(
+      'should reject User B from reading User A data through %s',
+      async (method) => {
+        prisma.document.findFirst.mockImplementation(({ where }: any) =>
+          Promise.resolve(
+            where.userId === USER_A ? { id: where.id, ocrResult: {}, aiSummary: {} } : null,
+          ),
+        );
+        await expect(documentService[method](USER_B, 'doc-priya-1')).rejects.toThrow(NotFoundException);
+        await expect(documentService[method](USER_A, 'doc-priya-1')).resolves.toBeDefined();
+      },
+    );
+
+    it('should reject User B from confirming a file User A uploaded', async () => {
+      await expect(
+        documentService.confirmUpload(USER_B, {
+          fileKey: `users/${USER_A}/documents/2026/12/x_report.pdf`,
+          documentType: 'LAB_REPORT' as any,
+        }),
+      ).rejects.toThrow('File not found');
+    });
+
     it('should only return User A documents in findByUser list query', async () => {
       prisma.document.findMany.mockImplementation(({ where }: any) => {
         expect(where.userId).toBe(USER_A);

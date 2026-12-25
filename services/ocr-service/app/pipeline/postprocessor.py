@@ -67,6 +67,11 @@ class PostProcessor:
         if key in COMMON_UNIT_MAP:
             return COMMON_UNIT_MAP[key]
 
+        # 10^3/uL is often read as 10*3/uL, 103/uL or 1043/uL
+        power = re.fullmatch(r"10\S{0,2}?([36])/\s?[uµ]?L", cleaned)
+        if power:
+            return f"10^{power[1]}/uL"
+
         # Rule-based fallback for [prefix]idL or [prefix]ldL -> [prefix]/dL
         if re.search(r"^[a-zA-Z]+[il][dD][lL]\.?$", cleaned):
             fixed = re.sub(r"[il]([dD][lL])\.?$", r"/\1", cleaned)
@@ -80,26 +85,60 @@ class PostProcessor:
         return cleaned
 
     def structure(self, entities: list[dict[str, Any]], document_type: str) -> dict:
-        """Convert raw entities into structured document data."""
-        if document_type == "lab_report":
-            return self._structure_lab_report(entities)
-        elif document_type == "prescription":
-            return self._structure_prescription(entities)
-        return {"raw_entities": entities}
+        """
+        Convert raw entities into structured document data.
+        Both lists are always filled: people photograph a prescription and call it a report.
+        """
+        tests = [self._lab_result(e["metadata"]) for e in entities if e["label"] == "LAB_RESULT"]
+        medications = [e["metadata"] for e in entities if e["label"] == "MEDICATION"]
+        return {
+            "tests": tests,
+            "medications": medications,
+            "metadata": {
+                "count": len(tests) + len(medications),
+                "detected_type": self.detect_type(tests, medications, document_type),
+            },
+        }
 
-    def _structure_lab_report(self, entities: list[dict]) -> dict:
-        tests = []
-        for ent in entities:
-            if ent["label"] == "LAB_RESULT":
-                item = dict(ent["metadata"])
-                if "unit" in item and item["unit"]:
-                    item["unit"] = self.normalize_unit(item["unit"])
-                tests.append(item)
-        return {"tests": tests, "metadata": {"count": len(tests)}}
+    @staticmethod
+    def detect_type(tests: list, medications: list, document_type: str) -> str:
+        """The upload type is a guess from the file name. Correct it when the content is clear."""
+        if document_type not in ("other", "imaging"):
+            return document_type
+        if len(tests) >= 2 and len(tests) > len(medications):
+            return "lab_report"
+        if medications and len(medications) > len(tests):
+            return "prescription"
+        return document_type
 
-    def _structure_prescription(self, entities: list[dict]) -> dict:
-        medications = []
-        for ent in entities:
-            if ent["label"] == "MEDICATION":
-                medications.append(ent["metadata"])
-        return {"medications": medications, "metadata": {"count": len(medications)}}
+    def _lab_result(self, metadata: dict[str, Any]) -> dict[str, Any]:
+        item = dict(metadata)
+        if item.get("unit"):
+            item["unit"] = self.normalize_unit(item["unit"])
+        status = self.status_of(str(item.get("value", "")), item.get("reference_range") or "")
+        if status:
+            item["status"] = status
+        return item
+
+    @staticmethod
+    def status_of(value: str, reference_range: str) -> str:
+        """Compare with the range printed on the paper. No range or no plain number: no verdict."""
+        bounds = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", reference_range)]
+        if not re.fullmatch(r"\d+(?:\.\d+)?", value) or not bounds:
+            return ""
+        number = float(value)
+        if len(bounds) == 2:
+            low, high = bounds
+        elif reference_range.lstrip().startswith(">"):
+            low, high = bounds[0], float("inf")
+        else:
+            low, high = 0.0, bounds[0]
+        if low > high:
+            return ""
+        # A lost decimal point (14.2 read as 142, 0.9 read as 09) looks like an emergency. Ask first.
+        lost_point = re.fullmatch(r"0\d+", value) or (
+            "." not in value and "." in reference_range and number > high * 4
+        )
+        if lost_point:
+            return "NEEDS_VERIFICATION"
+        return "LOW" if number < low else "HIGH" if number > high else "NORMAL"

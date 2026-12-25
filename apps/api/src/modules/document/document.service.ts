@@ -32,7 +32,10 @@ export class DocumentService {
 
   // ─── Confirm Upload & Trigger Pipeline ─────
   async confirmUpload(userId: string, dto: ConfirmUploadDto) {
-    // 1. Verify file exists in storage
+    // 1. Only files this user uploaded, and only when they exist in storage
+    if (!dto.fileKey.startsWith(`users/${userId}/`)) {
+      throw new BadRequestException('File not found in storage. Please upload first.');
+    }
     const metadata = await this.storage.getFileMetadata(dto.fileKey);
     if (!metadata) {
       throw new BadRequestException('File not found in storage. Please upload first.');
@@ -134,16 +137,18 @@ export class DocumentService {
 
   async findById(userId: string, id: string) {
     const doc = await this.prisma.document.findFirst({
-      where: { id, userId },
+      where: { id, userId, deletedAt: null },
       include: { ocrResult: true, aiSummary: true },
     });
     if (!doc) throw new NotFoundException('Document not found');
-    return { data: doc };
+    // fileUrl is a private storage key: hand out a short-lived link the browser can open
+    const { downloadUrl } = await this.storage.createDownloadUrl(doc.fileUrl);
+    return { data: { ...doc, fileUrl: downloadUrl } };
   }
 
-  async getOcrResult(documentId: string) {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: documentId },
+  async getOcrResult(userId: string, documentId: string) {
+    const doc = await this.prisma.document.findFirst({
+      where: { id: documentId, userId, deletedAt: null },
       include: { ocrResult: true },
     });
     if (!doc) throw new NotFoundException('Document not found');
@@ -157,9 +162,9 @@ export class DocumentService {
     return { data: doc.ocrResult, status: doc.ocrStatus };
   }
 
-  async getAiSummary(documentId: string) {
-    const doc = await this.prisma.document.findUnique({
-      where: { id: documentId },
+  async getAiSummary(userId: string, documentId: string) {
+    const doc = await this.prisma.document.findFirst({
+      where: { id: documentId, userId, deletedAt: null },
       include: { aiSummary: true },
     });
     if (!doc) throw new NotFoundException('Document not found');

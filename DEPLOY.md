@@ -162,7 +162,7 @@ docker compose -f docker-compose.staging.yml pull
 docker compose -f docker-compose.staging.yml up -d
 
 # 2. Run migrations against the empty database (creates vector extension, schema, and tables)
-docker compose -f docker-compose.staging.yml exec api pnpm prisma:migrate:deploy
+docker compose -f docker-compose.staging.yml exec api sh -c 'cd ../../packages/database && node_modules/.bin/prisma migrate deploy'
 
 # NOTE: Do NOT run db:seed in staging. Staging starts with an empty database.
 # Synthetic test users are created via standard registration (/auth/register).
@@ -222,7 +222,7 @@ cd /opt/maate
 git pull origin main
 docker compose -f docker-compose.staging.yml build api ocr-service ai-service
 docker compose -f docker-compose.staging.yml up -d --remove-orphans
-docker compose -f docker-compose.staging.yml exec -T api pnpm prisma:migrate:deploy
+docker compose -f docker-compose.staging.yml exec -T api sh -c 'cd ../../packages/database && node_modules/.bin/prisma migrate deploy'
 ```
 
 ### Rollback Plan:

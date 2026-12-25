@@ -9,7 +9,8 @@ import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 @Module({
   imports: [
     ThrottlerModule.forRoot([{
-      name: 'short',
+      // Routes override this one by name: @Throttle({ default: ... })
+      name: 'default',
       ttl: 60000, // 1 minute
       limit: 100,  // 100 requests / minute
     }, {
