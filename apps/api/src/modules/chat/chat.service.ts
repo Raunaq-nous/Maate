@@ -11,6 +11,8 @@ import { PrismaService } from '../../common/database/database.module';
 import { SendMessageDto } from './dto/chat.dto';
 import { ConsentService } from '../consent/consent.service';
 import { ConsentPurpose } from '../consent/dto/consent.dto';
+import { EMERGENCY, readMessage } from '../daily/commands';
+import { DailyService } from '../daily/daily.service';
 import { randomUUID } from 'crypto';
 
 interface RetrievedChunk {
@@ -33,11 +35,27 @@ export class ChatService {
     private readonly config: ConfigService,
     private readonly http: HttpService,
     @Optional() private readonly consentService?: ConsentService,
+    @Optional() private readonly daily?: DailyService,
   ) {
     this.aiServiceUrl = this.config.get('AI_SERVICE_URL', 'http://localhost:8001');
   }
 
   async sendMessage(userId: string, dto: SendMessageDto) {
+    // Emergencies and simple entries are answered here. They never leave our server,
+    // so they do not wait for the AI consent.
+    if (EMERGENCY.test(dto.message)) {
+      return this.answerHere(userId, dto, {
+        content:
+          'This sounds like a medical emergency. Call 112 now, or go to the nearest emergency room. If somebody is with you, ask them to help.',
+        metadata: { is_emergency: true },
+      });
+    }
+    const read = this.daily && readMessage(dto.message, await this.daily.glassMl(userId));
+    if (this.daily && read) {
+      const done = await this.daily.carryOut(userId, read, dto.sessionId);
+      if (done) return this.answerHere(userId, dto, done);
+    }
+
     // 0. DPDP Purpose-Based Consent Check
     if (this.consentService) {
       const hasChatConsent = await this.consentService.hasConsent(userId, ConsentPurpose.AI_CHAT);
@@ -64,13 +82,15 @@ export class ChatService {
         isActive: true,
       },
     });
+    if (session.userId !== userId) throw new NotFoundException('Chat session not found');
 
     // 2. Fetch recent conversation history (last 6 messages)
     const rawHistory = await this.prisma.chatMessage.findMany({
       where: { sessionId: session.id },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 6,
     });
+    rawHistory.reverse();
 
     // 3. Save User Message
     await this.prisma.chatMessage.create({
@@ -148,8 +168,8 @@ export class ChatService {
       this.prisma.vitalSign.findMany({
         where: { userId },
         orderBy: { measuredAt: 'desc' },
-        take: 4,
-        select: { type: true, value: true, unit: true, measuredAt: true },
+        distinct: ['type'],
+        select: { type: true, value: true, valueSecondary: true, unit: true, measuredAt: true },
       }),
       this.prisma.user.findUnique({
         where: { id: userId },
@@ -159,7 +179,8 @@ export class ChatService {
 
     const vitalsMap: Record<string, string> = {};
     for (const v of vitals) {
-      vitalsMap[v.type] = `${v.value} ${v.unit}`;
+      vitalsMap[v.type] =
+        `${v.value}${v.valueSecondary ? `/${v.valueSecondary}` : ''} ${v.unit} (${v.measuredAt.toISOString().slice(0, 10)})`;
     }
 
     const healthProfile = {
@@ -167,6 +188,7 @@ export class ChatService {
       medications: medications.map((m) => `${m.name} (${m.dosage})`),
       latest_vitals: vitalsMap,
       allergies: Array.isArray(user?.allergiesJson) ? (user?.allergiesJson as string[]) : [],
+      today: (await this.daily?.inWords(userId)) ?? null,
     };
 
     // 7. Call AI Service Chat Engine
@@ -236,6 +258,40 @@ export class ChatService {
         isEmergency: false,
       };
     }
+  }
+
+  /** Keep a question and an answer that needed no AI. */
+  private async answerHere(
+    userId: string,
+    dto: SendMessageDto,
+    answer: { content: string; metadata?: Record<string, any> },
+  ) {
+    const id = dto.sessionId || randomUUID();
+    const session = await this.prisma.chatSession.upsert({
+      where: { id },
+      create: { id, userId, title: dto.message.slice(0, 50), contextType: 'general' },
+      update: {},
+    });
+    if (session.userId !== userId) throw new NotFoundException('Chat session not found');
+    await this.prisma.chatMessage.create({
+      data: { sessionId: id, role: 'USER', content: dto.message },
+    });
+    const saved = await this.prisma.chatMessage.create({
+      data: {
+        sessionId: id,
+        role: 'ASSISTANT',
+        content: answer.content,
+        metadata: { sources: [], suggestions: [], model: 'none', ...answer.metadata },
+      },
+    });
+    return {
+      answer: answer.content,
+      suggestions: [],
+      sources: [],
+      messageId: saved.id,
+      sessionId: id,
+      isEmergency: !!answer.metadata?.['is_emergency'],
+    };
   }
 
   async getHistory(userId: string, sessionId: string) {

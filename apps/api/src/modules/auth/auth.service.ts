@@ -612,6 +612,9 @@ export class AuthService {
     await this.prisma.mealReminder.deleteMany({ where: { userId } });
     await this.prisma.medicineReminder.deleteMany({ where: { userId } });
     await this.prisma.waterReminder.deleteMany({ where: { userId } });
+    await this.prisma.foodLog.deleteMany({ where: { userId } });
+    await this.prisma.waterLog.deleteMany({ where: { userId } });
+    await this.prisma.carePlan.deleteMany({ where: { userId } });
     await this.prisma.notification.deleteMany({ where: { userId } });
     await this.prisma.doctorShare.deleteMany({ where: { userId } });
     await this.prisma.familyMember.deleteMany({ where: { userId } });

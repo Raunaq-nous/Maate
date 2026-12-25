@@ -31,6 +31,7 @@ import {
   Sun,
   User,
   Users,
+  Utensils,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -40,7 +41,8 @@ const nav: { name: string; href: string; icon: LucideIcon; also: string }[] = [
   { name: 'Today', href: '/dashboard', icon: Sun, also: 'Four boxes, one day' },
   { name: 'The week', href: '/reminders', icon: CalendarDays, also: 'Medicines, meals and water' },
   { name: 'Papers', href: '/records', icon: FileText, also: 'Reports and prescriptions' },
-  { name: 'Ask', href: '/chat', icon: MessageCircle, also: 'Questions about the papers' },
+  { name: 'Ask', href: '/chat', icon: MessageCircle, also: 'Tell it what you ate, or ask about the papers' },
+  { name: 'Daily', href: '/daily', icon: Utensils, also: 'Food, sugar, water and what to order' },
   { name: 'The story', href: '/timeline', icon: BookOpen, also: 'Everything, in order' },
   { name: 'Family', href: '/family', icon: Users, also: 'People you look after' },
   {

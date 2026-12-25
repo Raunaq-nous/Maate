@@ -88,10 +88,10 @@ export default function ProfilePage() {
         }
 
         if (consentRes.status === 'fulfilled') {
-          const consentList = consentRes.value.data?.data || [];
+          const consentList = consentRes.value.data || [];
           const consentMap: Record<string, boolean> = {};
           consentList.forEach((c: any) => {
-            consentMap[c.purpose] = c.granted && !c.revokedAt;
+            consentMap[c.purpose] = c.isGranted && !c.withdrawnAt;
           });
           setConsents(consentMap);
         }

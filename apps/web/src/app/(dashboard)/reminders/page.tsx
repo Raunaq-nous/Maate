@@ -8,6 +8,7 @@
 import { AddReminder } from '@/components/kitchen/add-reminder';
 import { DoseList } from '@/components/kitchen/dose-list';
 import { Empty, Page, Section } from '@/components/kitchen/kit';
+import { PhoneReminders } from '@/components/kitchen/phone-reminders';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDay } from '@/hooks/use-day';
@@ -17,8 +18,8 @@ import { calendarFile, download } from '@/lib/calendar';
 import { sentence } from '@/lib/papers';
 import { useAuthStore } from '@/store/use-auth-store';
 import { format, startOfDay, subDays } from 'date-fns';
-import { Bell, CalendarPlus, Check, Moon, Plus, Trash2 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { CalendarPlus, Check, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 
 const words: Record<CellState, string> = {
   taken: 'taken',
@@ -244,24 +245,8 @@ export default function RemindersPage() {
 
         {/* ─── Beside it ────────────────────────── */}
         <div>
-          <Section title="Smart Notifications" id="alerts">
-            <dl className="rows">
-              {[
-                { Icon: Moon, name: 'Quiet Mode', text: 'No alerts between 10PM - 7AM' },
-                { Icon: Bell, name: 'Critical Alerts', text: 'Breakthrough for medications' },
-              ].map(({ Icon, name, text }) => (
-                <Fragment key={name}>
-                  <div className="row">
-                    <Icon size={22} aria-hidden="true" className="flex-none" />
-                    <div>
-                      <dt className="h3">{name}</dt>
-                      <dd className="small">{text}</dd>
-                      <dd className="small mt-1">Not switched on yet</dd>
-                    </div>
-                  </div>
-                </Fragment>
-              ))}
-            </dl>
+          <Section title="Reminders on this phone" id="alerts">
+            <PhoneReminders />
           </Section>
 
           <Section title="Sync with Calendar">

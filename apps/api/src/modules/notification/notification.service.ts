@@ -3,11 +3,12 @@
 // Token Management, Batching, and Retries
 // ============================================
 
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { PrismaService } from '../../common/database/database.module';
+import { isPushSubscription } from './web-push';
 import { NotificationType, NotificationChannel } from '@maate/database';
 
 @Injectable()
@@ -30,6 +31,8 @@ export class NotificationService {
     deviceType: string;
     deviceName?: string;
   }) {
+    if (data.deviceType === 'web' && !isPushSubscription(data.pushToken))
+      throw new BadRequestException('Not a browser push subscription');
     return this.prisma.userDevice.upsert({
       where: { pushToken: data.pushToken },
       create: {
@@ -68,10 +71,15 @@ export class NotificationService {
       },
     });
 
-    // 2. Fetch active devices for the user
-    const devices = await this.prisma.userDevice.findMany({
-      where: { userId, isActive: true },
+    // 2. Fetch active devices. A family profile has none of its own: tell the person who looks after it
+    const member = await this.prisma.familyMember.findUnique({
+      where: { id: userId },
+      select: { userId: true, fullName: true },
     });
+    const devices = await this.prisma.userDevice.findMany({
+      where: { userId: member?.userId ?? userId, isActive: true },
+    });
+    const title = member ? `${member.fullName}: ${payload.title}` : payload.title;
 
     if (devices.length === 0) {
       this.logger.warn(`No active devices for user ${userId}`);
@@ -83,7 +91,7 @@ export class NotificationService {
       await this.notificationQueue.add('deliver-push', {
         notificationId: notification.id,
         pushToken: device.pushToken,
-        title: payload.title,
+        title,
         body: payload.body,
         data: payload.data,
       }, {

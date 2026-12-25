@@ -97,6 +97,7 @@ Before launching staging, you must replace the following placeholders across you
 | **`.env.staging`** | `R2_ACCESS_KEY_ID` & `R2_SECRET_ACCESS_KEY` | Set to Cloudflare R2 API Token credentials. |
 | **`.env.staging`** | `GROQ_API_KEY` | Real Groq API key from console.groq.com. |
 | **`.env.staging`** | `GOOGLE_VISION_API_KEY` | Google Cloud key restricted to the Cloud Vision API (the project needs billing on). Reads handwriting. |
+| **`.env.staging`** | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Run `npx web-push@3 generate-vapid-keys` once. Without them no reminder reaches a phone. |
 | **`apps/web` (Vercel)** | `NEXT_PUBLIC_API_URL` | Set to `https://api.staging.yourdomain.com/api/v1`. |
 
 ---

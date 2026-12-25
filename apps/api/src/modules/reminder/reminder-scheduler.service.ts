@@ -8,6 +8,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { PrismaService } from '../../common/database/database.module';
+import { REFILL_DAYS, supply } from '../daily/supply';
 import { ReminderType } from '@maate/database';
 import { addMinutes, startOfMinute, endOfMinute, format, getISODay } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
@@ -68,6 +69,26 @@ export class ReminderSchedulerService {
       // daysOfWeek filtering: If configured, verify today is included
       if (reminder.daysOfWeek && reminder.daysOfWeek.length > 0 && !reminder.daysOfWeek.includes(currentIsoDay)) {
         continue;
+      }
+
+      // Once a day, at ten in the morning, while there is still time to order
+      if (this.isTimeInWindow('10:00', userTime, 5)) {
+        const { daysLeft, expired } = supply(reminder, format(userTime, 'yyyy-MM-dd'));
+        if (expired || (daysLeft !== null && daysLeft <= REFILL_DAYS)) {
+          await this.enqueueReminder({
+            reminderId: reminder.id,
+            userId: reminder.userId,
+            type: 'REFILL',
+            title: expired ? 'Past its expiry date' : 'Time to order',
+            body: expired
+              ? `${reminder.medicineName} is past the date on the pack. Please get a new one.`
+              : daysLeft! < 1
+                ? `${reminder.medicineName} may have run out. Order it today.`
+                : `${reminder.medicineName} lasts about ${daysLeft} more ${daysLeft === 1 ? 'day' : 'days'}.`,
+            delay: this.calculateDelayMs('10:00', userTime),
+            scheduledDateKey: format(userTime, 'yyyyMMdd'),
+          });
+        }
       }
 
       for (const scheduledTime of reminder.timesOfDay) {

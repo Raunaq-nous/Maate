@@ -8,6 +8,7 @@ import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
 import { PrismaService } from '../../common/database/database.module';
 import { NotificationModule } from '../notification/notification.module';
+import { DailyService } from '../daily/daily.service';
 import { NotificationService } from '../notification/notification.service';
 import { ReminderType } from '@maate/database';
 
@@ -18,15 +19,29 @@ export class ReminderProcessor {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
+    private readonly daily: DailyService,
   ) {}
 
   @Process('send-notification')
   async handleReminder(job: Job<any>) {
-    const { reminderId, userId, type, title, body } = job.data;
+    const { reminderId, userId, type, title } = job.data;
+    let { body } = job.data;
     
     this.logger.log(`Processing ${type} reminder for user ${userId}`);
 
     try {
+      if (type === ReminderType.WATER) {
+        // Only ask when they are behind for this time of day
+        const nudge = await this.daily.waterNudge(userId);
+        if (!nudge) return { skipped: true };
+        body = nudge;
+      }
+      if (type === 'REFILL') {
+        // Not a dose, so it stays out of the log that counts doses
+        await this.notificationService.sendPushNotification(userId, { title, body, data: { type, reminderId } });
+        return { sent: true };
+      }
+
       // 1. Create a log entry in PENDING state
       const log = await this.prisma.reminderLog.create({
         data: {

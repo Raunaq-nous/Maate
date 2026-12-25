@@ -33,6 +33,7 @@ import {
   IsString,
   IsArray,
   IsNumber,
+  IsDateString,
   IsBoolean,
   IsInt,
   Min,
@@ -126,6 +127,23 @@ class UpdateMedicineReminderDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  /** Tablets left today */
+  @IsNumber()
+  @Min(0)
+  @Max(5000)
+  @IsOptional()
+  stockUnits?: number;
+
+  @IsNumber()
+  @Min(0.25)
+  @Max(20)
+  @IsOptional()
+  unitsPerDose?: number;
+
+  @IsDateString()
+  @IsOptional()
+  expiresOn?: string;
 }
 
 class UpsertWaterReminderDto {
@@ -427,6 +445,14 @@ export class ReminderController {
         ...(dto.mealRelation && { mealRelation: dto.mealRelation }),
         ...(dto.instructions !== undefined && {
           instructions: dto.instructions,
+        }),
+        ...(dto.stockUnits !== undefined && {
+          stockUnits: dto.stockUnits,
+          stockCountedOn: new Date(),
+        }),
+        ...(dto.unitsPerDose !== undefined && { unitsPerDose: dto.unitsPerDose }),
+        ...(dto.expiresOn !== undefined && {
+          expiresOn: dto.expiresOn ? new Date(dto.expiresOn) : null,
         }),
         ...(dto.isActive !== undefined && { isActive: dto.isActive }),
       },

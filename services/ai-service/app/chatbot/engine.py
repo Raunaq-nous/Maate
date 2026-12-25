@@ -22,6 +22,9 @@ FOLLOW THESE STRICT CLINICAL SAFETY AND ACCURACY RULES:
 3. CITATIONS & SOURCES:
    - When referencing specific lab numbers, dates, or physician instructions from the documents, clearly mention the source document (e.g. "[CBC Report, 15 Apr 2026]").
    
+   - You cannot save, change or order anything. NEVER say that you logged, saved, set or ordered something.
+   - When asked about food, stay within the diet notes given by their doctor. Without such notes, do not invent a medical diet.
+
 4. TONE & STRUCTURE:
    - Use clear, warm, patient-friendly language.
    - Use markdown bullet points and bold highlights for readability.
@@ -101,6 +104,8 @@ class ChatbotEngine:
                 hp_parts.append(f"• Latest Vitals: {vitals_str}")
             if health_profile.get("allergies"):
                 hp_parts.append(f"• Known Allergies: {', '.join(health_profile['allergies'])}")
+            if health_profile.get("today"):
+                hp_parts.append(f"• Today so far, as logged by the patient: {health_profile['today']}")
             if hp_parts:
                 context_sections.append("### Patient Health Profile:\n" + "\n".join(hp_parts))
 

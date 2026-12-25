@@ -27,10 +27,17 @@ export class NotificationController {
   @Post('register-device')
   @ApiOperation({ summary: 'Register a device push token' })
   async registerDevice(
-    @CurrentUser('sub') userId: string,
+    @CurrentUser() user: any,
     @Body() dto: RegisterDeviceDto,
   ) {
-    return this.notificationService.registerDevice(userId, dto);
+    // The phone belongs to whoever holds it, also while they look at a family profile
+    return this.notificationService.registerDevice(user.actingCaregiverId ?? user.sub, dto);
+  }
+
+  @Get('web-key')
+  @ApiOperation({ summary: 'Public key a browser needs to receive reminders' })
+  webKey() {
+    return { key: process.env['VAPID_PUBLIC_KEY'] || null };
   }
 
   @Delete('unregister-device/:token')

@@ -11,7 +11,8 @@ import { RowsSkeleton } from '@/components/ui/skeleton';
 import apiClient from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/use-auth-store';
-import { ArrowUp, Paperclip } from 'lucide-react';
+import { useVoice } from '@/hooks/use-voice';
+import { ArrowUp, Mic, Paperclip, Square, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
@@ -21,6 +22,8 @@ interface Message {
   content: string;
   timestamp: string;
   citations?: { id: string; title: string; url?: string }[];
+  links?: { title: string; url: string }[];
+  canUndo?: boolean;
 }
 
 interface ChatSession {
@@ -29,11 +32,15 @@ interface ChatSession {
   createdAt: string;
 }
 
+const HELLO =
+  'Tell me what you ate, drank or measured, and I write it down. Or ask me about your papers.';
+
 const suggestions = [
-  'Explain my last CBC report',
-  'Any trends in my HbA1c?',
-  'When should I take Metformin?',
-  'Summarize my 2026 visits',
+  'I had 2 rotis and dal',
+  'My sugar is 130 fasting',
+  'I drank a glass of water',
+  'How am I doing today?',
+  'Explain my last lab report',
 ];
 
 const generateUUID = () => {
@@ -57,6 +64,13 @@ export default function AIChatInterface() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [aloud, setAloud] = useState(false);
+  const spokenTo = useRef(false);
+  const voice = useVoice((text) => {
+    spokenTo.current = true;
+    handleSend(text);
+  });
+  useEffect(() => setAloud(localStorage.getItem('maate-aloud') === '1'), []);
 
   const [hasChatConsent, setHasChatConsent] = useState(true);
   const [grantingConsent, setGrantingConsent] = useState(false);
@@ -131,8 +145,12 @@ export default function AIChatInterface() {
         });
 
         let citations: Message['citations'] = undefined;
+        let links: Message['links'];
+        let canUndo = false;
         if (m.metadata) {
           const meta = typeof m.metadata === 'string' ? JSON.parse(m.metadata) : m.metadata;
+          links = meta.links;
+          canUndo = !!meta.undo?.length;
           if (meta.sources && Array.isArray(meta.sources)) {
             citations = meta.sources.map((s: any) => ({
               id: s.id || s.documentId || 'source',
@@ -148,6 +166,8 @@ export default function AIChatInterface() {
           content: m.content,
           timestamp,
           citations,
+          links,
+          canUndo,
         };
       });
 
@@ -160,7 +180,7 @@ export default function AIChatInterface() {
             id: 'initial',
             role: 'ai',
             content:
-              "Hello! I'm your Maate Health Assistant. I have access to your clinical reports and medication history. How can I help you today?",
+              HELLO,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           },
         ]);
@@ -181,7 +201,7 @@ export default function AIChatInterface() {
         id: 'initial',
         role: 'ai',
         content:
-          "Hello! I'm your Maate Health Assistant. I have access to your clinical reports and medication history. How can I help you today?",
+          HELLO,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -208,10 +228,13 @@ export default function AIChatInterface() {
     setIsTyping(true);
 
     try {
-      await apiClient.post('/chat/message', {
+      const res = await apiClient.post('/chat/message', {
         sessionId: currentSessionId,
         message: userText,
       });
+      // Somebody who speaks to it gets a spoken answer
+      if (aloud || spokenTo.current) voice.speak(res.data.answer);
+      spokenTo.current = false;
 
       // The history carries the sources, so read the answer from there
       await loadHistory(currentSessionId, true);
@@ -219,14 +242,17 @@ export default function AIChatInterface() {
       // Refresh the sidebar sessions list to show correct titles and timestamps
       const sessionsRes = await apiClient.get('/chat/sessions');
       setSessions(sessionsRes.data || []);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to send message:', error);
+      const needsConsent = error.response?.status === 403;
+      if (needsConsent) setHasChatConsent(false);
 
       const errorMsg: Message = {
         id: (Date.now() + 2).toString(),
         role: 'ai',
-        content:
-          "I'm having trouble connecting to my clinical knowledge base right now. Please verify your internet connection or try again.",
+        content: needsConsent
+          ? 'I need your permission before I use AI to answer that. Writing down food, water, sugar and medicines works without it.'
+          : 'I could not send that, so nothing is saved. Check your connection and try again.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -236,11 +262,12 @@ export default function AIChatInterface() {
   };
 
   const started = messages.some((m) => m.role === 'user');
+  const undoable = messages.filter((m) => m.canUndo).at(-1)?.id;
 
   return (
     <Page
-      title="Ask the papers"
-      lede="Every answer shows the page. If it is not there, it says so."
+      title="Tell me, or ask me"
+      lede="Say what you ate, drank or measured. Or ask about your papers."
     >
       <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-[1fr_300px]">
         <div className="flex min-w-0 flex-col">
@@ -254,7 +281,7 @@ export default function AIChatInterface() {
           >
             {isTyping && (
               <p className="animate-pulse text-[clamp(26px,2.9vw,42px)] tracking-[-0.055em] text-soft">
-                Looking through the papers…
+                One moment…
               </p>
             )}
             {loadingHistory ? (
@@ -280,6 +307,31 @@ export default function AIChatInterface() {
                       >
                         {m.content}
                       </p>
+                      {(!!m.links?.length || m.canUndo) && (
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {m.links?.map((l) => (
+                            <a
+                              key={l.url}
+                              className="choice inline-flex items-center"
+                              href={l.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {l.title}
+                            </a>
+                          ))}
+                          {m.canUndo && m.id === undoable && (
+                            <button
+                              type="button"
+                              className="choice"
+                              disabled={isTyping}
+                              onClick={() => handleSend('undo')}
+                            >
+                              Undo
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {!!m.citations?.length && (
                         <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2" aria-label="Sources">
                           {m.citations.map((c, i) => (
@@ -338,9 +390,9 @@ export default function AIChatInterface() {
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Ask about your reports, medications, or health..."
-                aria-label="Ask a medical question"
-                className="field !min-h-[76px] !rounded-[38px] !pl-7 !pr-36 !text-[clamp(18px,2vw,27px)] !tracking-[-0.04em]"
+                placeholder={voice.listening ? 'Listening…' : 'Tell me or ask me'}
+                aria-label="Tell or ask Maate"
+                className="field !min-h-[76px] !rounded-[38px] !pl-7 !pr-[164px] !text-[clamp(18px,2vw,27px)] !tracking-[-0.04em]"
               />
               <span className="absolute inset-y-0 right-3 flex items-center gap-1">
                 <Link
@@ -350,17 +402,50 @@ export default function AIChatInterface() {
                 >
                   <Paperclip size={21} aria-hidden="true" />
                 </Link>
+                {voice.canListen && (
+                  <button
+                    type="button"
+                    className={cn('icon-btn', voice.listening && 'animate-pulse text-primary')}
+                    aria-label={voice.listening ? 'Stop listening' : 'Speak'}
+                    aria-pressed={voice.listening}
+                    disabled={isTyping}
+                    onClick={voice.listen}
+                  >
+                    {voice.listening ? <Square size={21} /> : <Mic size={23} />}
+                  </button>
+                )}
                 <Button
                   type="submit"
                   size="icon"
                   className="!min-h-[52px] !w-[52px]"
                   disabled={!input.trim() || isTyping}
-                  aria-label="Send clinical query"
+                  aria-label="Send"
                 >
                   <ArrowUp size={23} aria-hidden="true" />
                 </Button>
               </span>
             </form>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6">
+              <p className="small" role="status">
+                {voice.problem ||
+                  (voice.canListen
+                    ? 'When you speak, your browser may send the sound to Google or Apple to turn it into text.'
+                    : 'Speaking does not work in this browser. Try Chrome or Safari.')}
+              </p>
+              <button
+                type="button"
+                className="inline-flex min-h-[44px] items-center gap-2 text-soft hover:text-ink"
+                aria-pressed={aloud}
+                onClick={() => {
+                  if (aloud) voice.hush();
+                  localStorage.setItem('maate-aloud', aloud ? '0' : '1');
+                  setAloud(!aloud);
+                }}
+              >
+                {aloud ? <Volume2 size={19} /> : <VolumeX size={19} />}
+                {aloud ? 'Reads answers aloud' : 'Read answers aloud'}
+              </button>
+            </div>
             {!started && (
               <div className="mt-5 flex flex-wrap gap-2">
                 {suggestions.map((s) => (

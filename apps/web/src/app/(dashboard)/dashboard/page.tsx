@@ -12,7 +12,7 @@ import { TableScene } from '@/components/kitchen/table-scene';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDay } from '@/hooks/use-day';
-import { useWater } from '@/hooks/use-water';
+import { useDaily } from '@/hooks/use-daily';
 import apiClient from '@/lib/api';
 import { BOXES } from '@/lib/boxes';
 import { paperKind } from '@/lib/papers';
@@ -33,11 +33,17 @@ export default function DashboardHome() {
   const [visits, setVisits] = useState<any[]>([]);
   const [emergency, setEmergency] = useState(false);
 
-  const goal = day.water
-    ? Math.max(1, Math.round(day.water.dailyGoalMl / day.water.glassSizeMl))
-    : 8;
-  const glassMl = day.water?.glassSizeMl ?? 250;
-  const { glasses, add } = useWater(goal);
+  const daily = useDaily();
+  const water = daily.data?.water;
+  const glassMl = water?.glassMl ?? 250;
+  const goal = Math.max(1, Math.round((water?.goalMl ?? 2000) / glassMl));
+  const drunk = water?.ml ?? 0;
+  const glasses = Math.floor(drunk / glassMl);
+  const add = (n: number) =>
+    n > 0
+      ? daily.send('post', '/daily/water', { ml: glassMl })
+      : daily.send('delete', '/daily/water/last');
+  const toOrder = daily.data?.supply.filter((s) => s.order) ?? [];
 
   useEffect(() => setReady(true), []);
   useEffect(() => {
@@ -74,8 +80,10 @@ export default function DashboardHome() {
   const left = day.boxes.flatMap((b) => b.doses).filter((d) => !d.taken).length;
   const box = (i: number) => BOXES[i]!.name.toLowerCase();
 
-  const hello =
-    day.now.getHours() < 12
+  // The page is built long before it is opened, so the hour is only known in the browser
+  const hello = !ready
+    ? 'Hello'
+    : day.now.getHours() < 12
       ? 'Good morning'
       : day.now.getHours() < 17
         ? 'Good afternoon'
@@ -116,7 +124,7 @@ export default function DashboardHome() {
       <div className="scene">
         <TableScene
           boxes={day.boxes}
-          water={glasses / goal}
+          water={Math.min(1, glasses / goal)}
           onBox={(b) => day.markBox(b, BOXES[b.index]!.name)}
           onGlass={() => add(1)}
           pillIndex={(id) => day.meds.findIndex((m) => m.id === id)}
@@ -150,7 +158,10 @@ export default function DashboardHome() {
             <Link href="/reports/upload">Upload Report</Link>
           </Button>
           <Button asChild variant="outline">
-            <Link href="/chat">Chat with AI</Link>
+            <Link href="/chat">Tell or ask Maate</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/daily">Food and sugar</Link>
           </Button>
           <Button asChild variant="outline">
             <Link href="/reminders">Schedule</Link>
@@ -160,6 +171,26 @@ export default function DashboardHome() {
           </Button>
         </nav>
         <Emergency open={emergency} onOpenChange={setEmergency} />
+
+        {toOrder.length > 0 && (
+          <div className="sticky-note mt-8 flex flex-wrap items-center justify-between gap-4">
+            <p className="flex-1 basis-72">
+              {toOrder
+                .map((s) =>
+                  s.expired
+                    ? `${s.name} is past its expiry date`
+                    : s.daysLeft
+                      ? `${s.name} lasts about ${s.daysLeft} more ${s.daysLeft === 1 ? 'day' : 'days'}`
+                      : `${s.name} may have run out`,
+                )
+                .join('. ')}
+              .
+            </p>
+            <Button asChild>
+              <Link href="/daily#supply">Order</Link>
+            </Button>
+          </div>
+        )}
 
         <div className="grid gap-x-20 lg:grid-cols-[1.35fr_1fr]">
           <Section
@@ -174,14 +205,14 @@ export default function DashboardHome() {
 
           <Section
             title="Hydration"
-            aside={day.water ? undefined : 'No goal set, so eight glasses'}
+            aside={water && !water.ownGoal ? 'No goal set, so two litres' : undefined}
           >
             <p className="big" aria-live="polite">
-              {glasses * glassMl} <span className="h3 text-soft">ml</span>
+              {drunk} <span className="h3 text-soft">ml</span>
             </p>
             <p className="small mt-2">
-              {glasses} of {glassesWord(goal)}, {Math.round((glasses / goal) * 100)}%. Counted on
-              this device, and it starts again each morning.
+              {glasses} of {glassesWord(goal)}, {Math.round((drunk / (goal * glassMl)) * 100)}%. It starts
+              again each morning.
             </p>
             <div
               className="mt-5 grid h-16 gap-1.5"
@@ -200,7 +231,7 @@ export default function DashboardHome() {
               ))}
             </div>
             <div className="mt-5 flex gap-2">
-              <Button onClick={() => add(1)} disabled={glasses >= goal}>
+              <Button onClick={() => add(1)} disabled={!water}>
                 <Plus size={18} aria-hidden="true" />
                 Add Glass
               </Button>
@@ -210,7 +241,7 @@ export default function DashboardHome() {
                 className="!min-h-[48px] !w-12"
                 aria-label="Take one glass away"
                 onClick={() => add(-1)}
-                disabled={!glasses}
+                disabled={!drunk}
               >
                 <Minus size={18} />
               </Button>

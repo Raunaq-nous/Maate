@@ -176,6 +176,9 @@ export class ComplianceService {
     await this.prisma.mealReminder.deleteMany({ where: { userId } });
     await this.prisma.medicineReminder.deleteMany({ where: { userId } });
     await this.prisma.waterReminder.deleteMany({ where: { userId } });
+    await this.prisma.foodLog.deleteMany({ where: { userId } });
+    await this.prisma.waterLog.deleteMany({ where: { userId } });
+    await this.prisma.carePlan.deleteMany({ where: { userId } });
     await this.prisma.reminderLog.deleteMany({ where: { userId } });
     await this.prisma.notification.deleteMany({ where: { userId } });
     await this.prisma.doctorShare.deleteMany({ where: { userId } });
@@ -264,6 +267,9 @@ export class ComplianceService {
       familyMembers,
       doctorShares,
       consents,
+      foodLogs,
+      waterLogs,
+      dailyPlan,
     ] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
@@ -341,6 +347,9 @@ export class ComplianceService {
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.dataConsent.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+      this.prisma.foodLog.findMany({ where: { userId }, orderBy: { loggedAt: 'desc' } }),
+      this.prisma.waterLog.findMany({ where: { userId }, orderBy: { loggedAt: 'desc' } }),
+      this.prisma.carePlan.findUnique({ where: { userId } }),
     ]);
 
     return {
@@ -359,6 +368,9 @@ export class ComplianceService {
         medicineReminders,
         waterReminder,
         mealReminders,
+        dailyPlan,
+        foodLogs,
+        waterLogs,
       },
       timeline: timelineEvents,
       documents,

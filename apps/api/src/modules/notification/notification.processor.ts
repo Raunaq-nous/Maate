@@ -7,6 +7,7 @@ import { Process, Processor } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
+import { isPushSubscription, sendWebPush } from './web-push';
 import { PrismaService } from '../../common/database/database.module';
 
 @Processor('notifications')
@@ -21,6 +22,17 @@ export class NotificationProcessor {
   @Process('deliver-push')
   async handleDelivery(job: Job<any>) {
     const { notificationId, pushToken, title, body, data } = job.data;
+
+    if (isPushSubscription(pushToken)) {
+      const gone = await sendWebPush(pushToken, { title, body, url: data?.type === 'REFILL' ? '/daily' : '/dashboard' });
+      if (gone) await this.markTokenAsInactive(pushToken);
+      else
+        await this.prisma.notification.update({
+          where: { id: notificationId },
+          data: { status: 'SENT', sentAt: new Date() },
+        });
+      return;
+    }
 
     // 1. Validate token
     if (!Expo.isExpoPushToken(pushToken)) {

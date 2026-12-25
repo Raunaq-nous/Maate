@@ -24,7 +24,7 @@ export class ChatController {
   ) {}
 
   @Post('message')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @ApiOperation({ summary: 'Send a message to Maate AI' })
   async sendMessage(
     @CurrentUser('sub') userId: string,
