@@ -186,7 +186,7 @@ export default function OCRReviewPage() {
       {loading ? (
         <RowsSkeleton n={3} />
       ) : (
-        <div className="mt-10 grid gap-x-16 gap-y-12 lg:grid-cols-[1fr_340px]">
+        <div className="mt-10 grid grid-cols-1 gap-x-16 gap-y-12 lg:grid-cols-[1fr_340px]">
           <div>
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
               <h2 className="h2">Detected Medications ({rows.length})</h2>

@@ -15,9 +15,10 @@ import {
   RegisterBiometricDto, BiometricLoginDto, RevokeSessionDto,
 } from './dto/auth.dto';
 import { EnableMfaDto, VerifyMfaDto, DisableMfaDto } from './dto/mfa.dto';
-import { Public, CurrentUser } from '../../common/auth/jwt-auth.guard';
+import { OwnAccount, Public, CurrentUser } from '../../common/auth/jwt-auth.guard';
 import type { JwtPayload } from './services/token.service';
 
+@OwnAccount()
 @ApiTags('auth')
 @Controller({ path: 'auth', version: '1' })
 export class AuthController {

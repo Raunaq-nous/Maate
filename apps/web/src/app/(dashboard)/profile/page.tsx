@@ -5,6 +5,7 @@
 
 'use client';
 
+import { DeleteAccount } from '@/components/kitchen/delete-account';
 import { FinePrint, Page, Section } from '@/components/kitchen/kit';
 import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/field';
@@ -12,6 +13,7 @@ import { RowsSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import apiClient from '@/lib/api';
 import { useAuthStore } from '@/store/use-auth-store';
+import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
 
 const PURPOSES = [
@@ -164,7 +166,13 @@ export default function ProfilePage() {
     try {
       // Prepare payload with clean numbers
       const payload = {
-        ...formData,
+        fullName: formData.fullName.trim(),
+        // The email is for signing in and is not changed here
+        phone: formData.phone || null,
+        dateOfBirth: formData.dateOfBirth || null,
+        gender: formData.gender,
+        bloodGroup: formData.bloodGroup || null,
+        emergencyContact: formData.emergencyContact || null,
         heightCm: formData.heightCm ? parseFloat(formData.heightCm) : null,
         weightKg: formData.weightKg ? parseFloat(formData.weightKg) : null,
       };
@@ -174,7 +182,8 @@ export default function ProfilePage() {
 
       // Update auth store session state so headers/sidebars sync
       const currentAuth = useAuthStore.getState();
-      if (currentAuth.user && currentAuth.token) {
+      // The page can also show a family member. Their name is not the name of the account.
+      if (currentAuth.user && currentAuth.token && updatedProfile.id === currentAuth.user.id) {
         currentAuth.setAuth(
           {
             ...currentAuth.user,
@@ -184,6 +193,7 @@ export default function ProfilePage() {
           currentAuth.token,
         );
       }
+      currentAuth.fetchProfiles();
 
       toast({
         title: 'Profile Saved',
@@ -191,11 +201,13 @@ export default function ProfilePage() {
       });
       setSaved(formData);
       setIsEditing(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to save user profile:', error);
+      const m = error.response?.data?.message;
       toast({
         title: 'Error saving profile',
-        description: 'Could not update your profile. Please check your inputs.',
+        description:
+          (Array.isArray(m) ? m[0] : m) || 'Could not update your profile. Please check your inputs.',
         variant: 'destructive',
       });
     } finally {
@@ -286,7 +298,7 @@ export default function ProfilePage() {
               </div>
             </Section>
 
-            <div className="grid gap-x-10 lg:grid-cols-[2fr_1fr]">
+            <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-[2fr_1fr]">
               <Section title="Medical Indicators">
                 <div className="grid gap-x-10 gap-y-6 border-t border-line pt-6 sm:grid-cols-3">
                   <Select label="Blood Group" {...read('bloodGroup')}>
@@ -362,10 +374,14 @@ export default function ProfilePage() {
               })}
             </ul>
             <FinePrint>
-              Digital Personal Data Protection Act (DPDP) consent controls. India DPDP 2023
-              Compliant.
+              You can change each of these at any time. More in the{' '}
+              <Link href="/privacy" className="link">
+                privacy page
+              </Link>
+              .
             </FinePrint>
           </Section>
+          <DeleteAccount />
         </>
       )}
     </Page>

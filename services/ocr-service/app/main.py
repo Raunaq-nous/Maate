@@ -12,6 +12,7 @@ import os
 from app.pipeline.preprocessor import ImagePreprocessor
 from app.pipeline.ocr_engine import OCREngine, mean_confidence
 from app.pipeline.ner_extractor import MedicalNERExtractor
+from app.pipeline.paper_date import paper_date
 from app.pipeline.postprocessor import PostProcessor
 from app.config import settings
 
@@ -58,9 +59,11 @@ def read_document(
         raise HTTPException(422, "Could not find readable text in this document")
 
     entities = MedicalNERExtractor().extract(lines)
+    structured = PostProcessor().structure(entities, document_type)
+    structured["metadata"]["document_date"] = paper_date(lines)
     return {
         "raw_text": "\n".join(text for text, _ in lines),
-        "structured_data": PostProcessor().structure(entities, document_type),
+        "structured_data": structured,
         "confidence_score": mean_confidence(lines),
         "engine_used": engine.engine_name if needed_ocr else "pdf_text",
     }

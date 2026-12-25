@@ -41,6 +41,8 @@ export interface Dose {
   time: string;
   taken: boolean;
   snoozed: boolean;
+  /** Its time had passed before the medicine was added, so nobody missed it. */
+  before: boolean;
 }
 
 export interface Box {
@@ -121,6 +123,7 @@ export function todaysBoxes(meds: Medicine[], logs: ReminderLog[], now: Date): B
         time,
         taken: done.includes(time),
         snoozed: until > now.getTime(),
+        before: startedAfter(med, time, now),
       });
     }
   }
@@ -132,12 +135,22 @@ export function todaysBoxes(meds: Medicine[], logs: ReminderLog[], now: Date): B
     const open = box.doses.filter((d) => !d.taken);
     if (!open.length) box.state = 'taken';
     else
-      box.state = open.some((d) => !d.snoozed && clock >= minutes(d.time) + GRACE_MINUTES)
-        ? 'late'
-        : 'later';
+      box.state = open.some((d) => isLate(d, clock)) ? 'late' : 'later';
   }
   return boxes;
 }
+
+function startedAfter(med: Medicine, time: string, day: Date): boolean {
+  const added = med.createdAt ? new Date(med.createdAt) : null;
+  return (
+    !!added &&
+    dayKey(added) === dayKey(day) &&
+    added.getHours() * 60 + added.getMinutes() > minutes(time)
+  );
+}
+
+export const isLate = (d: Dose, clock: number) =>
+  !d.taken && !d.snoozed && !d.before && clock >= minutes(d.time) + GRACE_MINUTES;
 
 /** Was this medicine meant to be taken on this day? */
 export function runsOn(med: Medicine, day: Date): boolean {
@@ -180,7 +193,9 @@ export function weekGrid(meds: Medicine[], logs: ReminderLog[], now: Date): Week
           : b.state === 'taken'
             ? 'taken'
             : b.state === 'later'
-              ? 'later'
+              ? today
+                ? 'later'
+                : 'none'
               : 'missed',
       ),
     );

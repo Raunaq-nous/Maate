@@ -205,7 +205,7 @@ describe('DocumentProcessor (BullMQ OCR & AI Summarization Pipeline)', () => {
       // Verify virus scan
       expect(prisma.fileUpload.updateMany).toHaveBeenCalledWith({
         where: { storedPath: 'uploads/test.png' },
-        data: { scanStatus: 'COMPLETED', scanResult: 'CLEAN' },
+        data: { scanStatus: 'COMPLETED', scanResult: 'NOT_SCANNED' },
       });
 
       // Verify OCR status transitions

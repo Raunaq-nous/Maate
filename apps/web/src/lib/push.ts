@@ -23,8 +23,9 @@ export async function turnOnPush(): Promise<PushState> {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off';
   const { data } = await apiClient.get('/notifications/web-key');
-  const reg = await registration();
-  if (!data.key || !reg) return 'not-set-up';
+  if (!data.key) return 'not-set-up';
+  const reg = (await registration()) ?? (await navigator.serviceWorker.register('/sw.js'));
+  await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: data.key,

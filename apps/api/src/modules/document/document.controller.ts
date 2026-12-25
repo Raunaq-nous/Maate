@@ -130,14 +130,14 @@ export class DocumentController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Archive document (soft delete)' })
-  async archive(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+  @ApiOperation({ summary: 'Remove a paper, its scan and what was read from it' })
+  async remove(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     await this.audit.record({
       userId: user.sub,
       action: AuditAction.PHI_DELETE,
       resource: 'Document',
       resourceId: id,
     });
-    return this.documentService.archive(user.sub, id);
+    return this.documentService.remove(user.sub, id);
   }
 }

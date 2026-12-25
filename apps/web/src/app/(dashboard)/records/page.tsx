@@ -175,7 +175,7 @@ export default function RecordsPage() {
             </ul>
           )}
 
-          <div className="grid gap-x-20 lg:grid-cols-[2.4fr_1fr]">
+          <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[2.4fr_1fr]">
             <div>
               {shown.length || shownPapers.length ? (
                 byYear(shown).map(([year, list]) => (

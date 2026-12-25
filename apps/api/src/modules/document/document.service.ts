@@ -212,11 +212,19 @@ export class DocumentService {
     };
   }
 
-  async archive(userId: string, id: string) {
-    await this.prisma.document.updateMany({
-      where: { id, userId },
-      data: { isArchived: true, deletedAt: new Date() },
-    });
-    return { message: 'Document archived' };
+  /** Takes the paper away for good: the scan, the text, the summary and its line in the story. */
+  async remove(userId: string, id: string) {
+    const doc = await this.prisma.document.findFirst({ where: { id, userId, deletedAt: null } });
+    if (!doc) throw new NotFoundException('Document not found');
+    // The scan goes first. If storage is down, nothing is half gone and the person can try again.
+    await this.storage.deleteFile(doc.fileUrl);
+    await this.prisma.$transaction([
+      this.prisma.timelineEvent.deleteMany({
+        where: { userId, refResourceType: 'Document', refResourceId: id },
+      }),
+      this.prisma.fileUpload.deleteMany({ where: { userId, storedPath: doc.fileUrl } }),
+      this.prisma.document.delete({ where: { id } }),
+    ]);
+    return { message: 'Paper removed' };
   }
 }

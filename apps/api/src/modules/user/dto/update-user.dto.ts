@@ -10,10 +10,26 @@ import {
   IsDateString,
   Min,
   Max,
+  IsPhoneNumber,
 } from "class-validator";
+import { Transform } from "class-transformer";
 import { Gender } from "@maate/database";
 
+/** People type spaces and dashes, and leave out the country code. */
+const tidyPhone = ({ value }: { value: unknown }) => {
+  if (typeof value !== "string") return value;
+  const digits = value.replace(/[\s()-]/g, "");
+  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`;
+  return digits || null;
+};
+
 export class UpdateUserDto {
+  @ApiPropertyOptional({ example: "+919876543210" })
+  @Transform(tidyPhone)
+  @IsPhoneNumber(undefined, { message: "The phone number is not complete. Start with + and the country code" })
+  @IsOptional()
+  phone?: string | null;
+
   @ApiPropertyOptional({ example: "Priya Sharma" })
   @IsString()
   @MinLength(2)

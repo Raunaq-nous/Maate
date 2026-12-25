@@ -24,7 +24,7 @@ import {
 } from 'class-validator';
 import type { Request } from 'express';
 
-import { CurrentUser } from '../../common/auth/jwt-auth.guard';
+import { OwnAccount, CurrentUser } from '../../common/auth/jwt-auth.guard';
 
 import { FamilyService } from './family.service';
 
@@ -54,6 +54,7 @@ class ShareAccessDto {
   level!: AccessLevel;
 }
 
+@OwnAccount()
 @ApiTags('family')
 @ApiBearerAuth()
 @Controller({ path: 'family', version: '1' })

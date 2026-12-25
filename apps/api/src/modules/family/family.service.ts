@@ -8,9 +8,11 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/database/database.module';
 import { AuditService, AuditAction } from '../../common/audit/audit.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { NotificationService } from '../notification/notification.service';
 import { AccessLevel, RelationshipType, Gender } from '@maate/database';
 import type { Request } from 'express';
@@ -23,6 +25,7 @@ export class FamilyService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notificationService: NotificationService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   /**
@@ -290,13 +293,25 @@ export class FamilyService {
       throw new ForbiddenException('Not authorized to delete this profile');
     }
 
+    const papers = await this.prisma.document.findMany({
+      where: { userId: memberId },
+      select: { fileUrl: true },
+    });
+
     await this.prisma.$transaction(async (tx) => {
       // Delete permissions and member
+      await tx.fileUpload.deleteMany({ where: { userId: memberId } });
       await tx.accessPermission.deleteMany({ where: { familyMemberId: memberId } });
       await tx.familyMember.delete({ where: { id: memberId } });
       // Delete shadow user
       await tx.user.deleteMany({ where: { id: memberId } });
     });
+    // The rows are gone with the profile. The scans in storage have to go as well.
+    for (const { fileUrl } of papers) {
+      await this.storage
+        ?.deleteFile(fileUrl)
+        .catch((err) => this.logger.warn(`Could not delete a file of a removed profile: ${err?.message}`));
+    }
 
     await this.audit.record({
       userId: primaryUserId,

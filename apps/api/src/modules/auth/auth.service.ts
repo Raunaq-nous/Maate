@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   UnauthorizedException,
+  ForbiddenException,
   ConflictException,
   BadRequestException,
   NotFoundException,
@@ -63,15 +64,6 @@ export class AuthService {
       },
     });
 
-    const session = await this.prisma.userSession.create({
-      data: { userId: user.id, userAgent: meta?.userAgent, ipAddress: meta?.ipAddress },
-    });
-
-    const tokens = await this.tokenService.generateTokenPair(
-      { id: user.id, email: user.email, phone: user.phone, role: user.role },
-      { userAgent: meta?.userAgent, ipAddress: meta?.ipAddress, sessionId: session.id },
-    );
-
     // DPDP Onboarding Consent Seeding
     const purposesToGrant = (dto as any).consentPurposes || ['DATA_PROCESSING'];
     for (const purpose of purposesToGrant) {
@@ -90,30 +82,23 @@ export class AuthService {
 
     this.logger.log(`New user registered with ${purposesToGrant.length} consent(s): ${user.id}`);
 
-    if (user.email) {
-      const otp = await this.otpService.generate(user.email);
-      this.logger.log(`[Registration] OTP generated for ${user.email}: ${otp}`);
-
-      await this.mailService.sendMail(
-        user.email,
-        'Verify your Maate account',
-        `Welcome to Maate Health! Your verification code is: ${otp}. This code is valid for 5 minutes.`,
-        `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
-          <h2 style="color: #0f172a; margin-bottom: 8px;">Verify your Maate account</h2>
-          <p style="color: #475569; font-size: 16px; line-height: 1.5; margin-bottom: 24px;">Welcome to Maate Health. Please use the following 6-digit verification code to complete your registration:</p>
-          <div style="display: inline-block; padding: 12px 24px; font-size: 28px; font-weight: bold; letter-spacing: 4px; color: #1e40af; background-color: #eff6ff; border-radius: 8px; margin-bottom: 24px;">
-            ${otp}
-          </div>
-          <p style="color: #64748b; font-size: 14px; margin-top: 0; margin-bottom: 16px;">This code will expire in 5 minutes. If you did not request this, please ignore this email.</p>
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
-          <p style="color: #94a3b8; font-size: 12px; margin: 0;">&copy; 2026 Maate Health. HIPAA & DPDP Compliant.</p>
-        </div>
-        `
-      );
-    }
+    if (user.email) await this.sendCode(user.email, 'Verify your Maate account');
 
     await this.logAudit(user.id, 'REGISTER', 'user', user.id, meta?.ipAddress, meta?.userAgent);
+
+    // With email working, the code comes first: an address you do not own is not yours to use
+    if (this.mailService.ready) {
+      return { user: this.sanitizeUser(user), isNewUser: true, verifyEmail: true };
+    }
+
+    const session = await this.prisma.userSession.create({
+      data: { userId: user.id, userAgent: meta?.userAgent, ipAddress: meta?.ipAddress },
+    });
+
+    const tokens = await this.tokenService.generateTokenPair(
+      { id: user.id, email: user.email, phone: user.phone, role: user.role },
+      { userAgent: meta?.userAgent, ipAddress: meta?.ipAddress, sessionId: session.id },
+    );
 
     return { user: this.sanitizeUser(user), ...tokens, isNewUser: true };
   }
@@ -142,6 +127,16 @@ export class AuthService {
 
     // Reset failed attempts on success
     await this.passwordService.resetFailedAttempts(user.id);
+
+    // Relatives share records by email address, so the address has to be proven first
+    if (this.mailService.ready && !user.isEmailVerified) {
+      await this.sendCode(dto.email, 'Verify your Maate account');
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'EMAIL_NOT_VERIFIED',
+        message: 'Please verify your email first. We have sent you a new code.',
+      });
+    }
 
     // Check if MFA is enabled (Step 3: Two-Factor Authentication)
     if (this.prisma.userMfa) {
@@ -194,29 +189,11 @@ export class AuthService {
     const identifier = dto.phone || dto.email;
     if (!identifier) throw new UnauthorizedException('Phone or email is required');
 
-    const otp = await this.otpService.generate(identifier);
-    this.logger.log(`OTP generated for ${identifier}: ${otp}`);
-
     if (dto.email) {
-      await this.mailService.sendMail(
-        dto.email,
-        'Your Maate Verification Code',
-        `Your Maate verification code is: ${otp}. This code is valid for 5 minutes.`,
-        `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
-          <h2 style="color: #0f172a; margin-bottom: 8px;">Your Verification Code</h2>
-          <p style="color: #475569; font-size: 16px; line-height: 1.5; margin-bottom: 24px;">Please use the following 6-digit verification code to sign in or verify your account:</p>
-          <div style="display: inline-block; padding: 12px 24px; font-size: 28px; font-weight: bold; letter-spacing: 4px; color: #1e40af; background-color: #eff6ff; border-radius: 8px; margin-bottom: 24px;">
-            ${otp}
-          </div>
-          <p style="color: #64748b; font-size: 14px; margin-top: 0; margin-bottom: 16px;">This code will expire in 5 minutes. If you did not request this, please ignore this email.</p>
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
-          <p style="color: #94a3b8; font-size: 12px; margin: 0;">&copy; 2026 Maate Health. HIPAA & DPDP Compliant.</p>
-        </div>
-        `
-      );
+      await this.sendCode(dto.email, 'Your Maate Verification Code');
     } else {
       // TODO: Send via Twilio SMS
+      await this.otpService.generate(identifier);
     }
 
     return { message: 'OTP sent successfully', expiresIn: 300 };
@@ -332,9 +309,18 @@ export class AuthService {
   async forgotPassword(email: string, ipAddress?: string) {
     const token = await this.passwordService.createResetToken(email, ipAddress);
     // Always return success to prevent email enumeration
-    // TODO: Send email with reset link containing token
     if (token) {
-      this.logger.log(`Password reset token generated for ${email}`);
+      const link = `${this.webUrl()}/reset-password?token=${token}`;
+      await this.mailService.sendMail(
+        email,
+        'Choose a new Maate password',
+        `Open this link to choose a new password: ${link}\nIt works once, for one hour. If you did not ask for it, ignore this email.`,
+        this.letter(
+          'Choose a new password',
+          `<a href="${link}" style="color: #a8361a;">Choose a new password</a>`,
+          'The link works once, for one hour. If you did not ask for it, ignore this email.',
+        ),
+      );
     }
     return { message: 'If an account with that email exists, a reset link has been sent.' };
   }
@@ -653,6 +639,34 @@ export class AuthService {
   }
 
   // ─── HELPERS ──────────────────────────────
+  /** Where the website is: WEB_URL, or the first address allowed to call this API. */
+  private webUrl(): string {
+    const url = process.env['WEB_URL'] || process.env['CORS_ORIGINS']?.split(',')[0]?.trim();
+    return (url || 'http://localhost:3001').replace(/\/+$/, '');
+  }
+
+  private async sendCode(email: string, subject: string) {
+    const otp = await this.otpService.generate(email);
+    await this.mailService.sendMail(
+      email,
+      subject,
+      `Your Maate verification code is: ${otp}. This code is valid for 5 minutes.`,
+      this.letter(
+        'Your verification code',
+        `<span style="font-size: 28px; font-weight: bold; letter-spacing: 4px;">${otp}</span>`,
+        'The code works for 5 minutes. If you did not ask for it, ignore this email.',
+      ),
+    );
+  }
+
+  private letter(title: string, main: string, note: string) {
+    return `<div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #2a100a;">
+  <h2 style="margin: 0 0 16px;">${title}</h2>
+  <p style="font-size: 18px; margin: 0 0 20px;">${main}</p>
+  <p style="font-size: 14px; margin: 0;">${note}</p>
+</div>`;
+  }
+
   private sanitizeUser(user: any) {
     const { passwordHash, failedAttempts, lockedUntil, fcmToken, apnsToken, ...safe } = user;
     return safe;

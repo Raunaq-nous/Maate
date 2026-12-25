@@ -248,6 +248,7 @@ describe('Phase 11 Compliance & Security End-to-End Suite', () => {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      fileUpload: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       familyMember: {
         findMany: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),

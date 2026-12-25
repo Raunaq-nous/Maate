@@ -32,7 +32,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           {children}
         </main>
         <p className="small mx-auto w-full max-w-[480px]">
-          © 2026 Maate Health. HIPAA & DPDP Compliant.
+          © 2026 Maate Health. Not a hospital, and not for emergencies: call 112.
         </p>
       </div>
     </div>

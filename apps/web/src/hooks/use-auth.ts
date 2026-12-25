@@ -1,6 +1,6 @@
 // ============================================
 // Maate Auth — useAuth Hook
-// Central logic for login, register, and social
+// Central logic for login, register and logout
 // ============================================
 
 "use client";
@@ -33,6 +33,11 @@ export function useAuth() {
       router.push("/dashboard");
     } catch (err: any) {
       const message = err.response?.data?.message;
+      if (err.response?.data?.code === "EMAIL_NOT_VERIFIED") {
+        toast({ title: "One step left", description: message });
+        router.push(`/verify-otp?email=${encodeURIComponent(data.email)}`);
+        return;
+      }
       toast({
         variant: "destructive",
         title: "Login failed",
@@ -79,16 +84,10 @@ export function useAuth() {
     router.push("/login");
   };
 
-  const socialAuth = (provider: 'google' | 'apple') => {
-    // In production: Redirect to /api/auth/[provider]
-    window.location.href = `${process.env.NEXT_PUBLIC_API_URL}/auth/${provider}`;
-  };
-
   return {
     login,
     register,
     logout,
-    socialAuth,
     isLoading,
   };
 }

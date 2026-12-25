@@ -268,8 +268,51 @@ describe('Auth & Token Management', () => {
 
       expect(result.user.email).toBe('rajesh@example.com');
       expect((result.user as any).passwordHash).toBeUndefined();
-      expect(result.accessToken).toBe('mock-jwt-access-token');
+      expect((result as any).accessToken).toBe('mock-jwt-access-token');
       expect(result.isNewUser).toBe(true);
+    });
+
+    describe('when email works', () => {
+      const unverified = { id: 'u1', email: 'r@example.com', role: 'PATIENT', isActive: true, passwordHash: 'h' };
+      beforeEach(() => {
+        mailService.ready = true;
+        passwordService.checkLockout = jest.fn();
+        passwordService.resetFailedAttempts = jest.fn();
+        passwordService.verify.mockResolvedValue(true);
+      });
+
+      it('gives no tokens at sign-up until the code is entered', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.create.mockResolvedValue(unverified);
+        const result: any = await authService.register({ email: 'r@example.com', password: 'Password123!', fullName: 'R' });
+        expect(result.accessToken).toBeUndefined();
+        expect(result.verifyEmail).toBe(true);
+        expect(mailService.sendMail.mock.calls[0][2]).toContain('123456');
+      });
+
+      it('refuses login with an unverified address and sends a new code', async () => {
+        prisma.user.findUnique.mockResolvedValue(unverified);
+        await expect(authService.loginWithPassword({ email: 'r@example.com', password: 'x' })).rejects.toMatchObject({
+          response: { code: 'EMAIL_NOT_VERIFIED' },
+        });
+        expect(mailService.sendMail).toHaveBeenCalledTimes(1);
+      });
+
+      it('lets a verified address in', async () => {
+        prisma.user.findUnique.mockResolvedValue({ ...unverified, isEmailVerified: true });
+        prisma.userMfa.findUnique.mockResolvedValue(null);
+        const result: any = await authService.loginWithPassword({ email: 'r@example.com', password: 'x' });
+        expect(result.accessToken).toBeDefined();
+      });
+    });
+
+    it('emails the reset link, and says the same when there is no such account', async () => {
+      passwordService.createResetToken = jest.fn().mockResolvedValueOnce('raw-token').mockResolvedValueOnce(null);
+      const known = await authService.forgotPassword('r@example.com');
+      expect(mailService.sendMail.mock.calls[0][2]).toContain('/reset-password?token=raw-token');
+      const unknown = await authService.forgotPassword('nobody@example.com');
+      expect(mailService.sendMail).toHaveBeenCalledTimes(1);
+      expect(unknown).toEqual(known);
     });
 
     it('should prevent registration with duplicate email', async () => {

@@ -24,7 +24,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Equals, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Request } from 'express';
 
-import { CurrentUser } from '../../common/auth/jwt-auth.guard';
+import { OwnAccount, CurrentUser } from '../../common/auth/jwt-auth.guard';
 
 import { Language } from './statement';
 import { VoiceService } from './voice.service';
@@ -60,6 +60,7 @@ interface SignedIn {
 const me = (user: SignedIn) => user.actingCaregiverId ?? user.sub;
 const from = (req: Request) => ({ ipAddress: req.ip, userAgent: req.headers['user-agent']?.slice(0, 500) });
 
+@OwnAccount()
 @ApiTags('voice')
 @ApiBearerAuth()
 @Controller({ path: 'voice', version: '1' })

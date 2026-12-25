@@ -105,6 +105,15 @@ describe('the week', () => {
     expect(w.cells[0]![6]).toBe('later');
   });
 
+  it('does not call a dose missed when the medicine was added after its time', () => {
+    const added = med('a', ['08:00', '20:00'], { createdAt: at(12, 0, 17).toISOString() });
+    const today = todaysBoxes([added], [], at(18, 0, 17));
+    expect([today[0]!.state, today[2]!.state]).toEqual(['later', 'later']);
+    const nextDay = weekGrid([added], [], at(12, 0, 18));
+    expect(nextDay.cells[0]!.slice(5)).toEqual(['none', 'missed']);
+    expect(nextDay.cells[2]!.slice(5)).toEqual(['missed', 'later']);
+  });
+
   it('has no score when nothing was due', () => {
     const w = weekGrid([], [], at(12));
     expect(w.percent).toBeNull();

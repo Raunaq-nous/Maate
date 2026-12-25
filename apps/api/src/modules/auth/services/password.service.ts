@@ -135,7 +135,8 @@ export class PasswordService {
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: reset.userId },
-        data: { passwordHash, failedAttempts: 0, lockedUntil: null },
+        // The link came by email, so the address is theirs
+        data: { passwordHash, failedAttempts: 0, lockedUntil: null, isEmailVerified: true },
       }),
       this.prisma.passwordReset.update({
         where: { id: reset.id },

@@ -17,12 +17,13 @@ export function PWAHandler() {
   useEffect(() => {
     // Register Service Worker
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
+      const register = () =>
         navigator.serviceWorker
           .register('/sw.js')
-          .then((reg) => console.log('SW registered:', reg.scope))
-          .catch((err) => console.log('SW registration failed:', err));
-      });
+          .catch((err) => console.warn('SW registration failed:', err));
+      // On a quick page "load" is already over by now, and waiting for it means never
+      if (document.readyState === 'complete') register();
+      else window.addEventListener('load', register, { once: true });
     }
 
     // Handle Install Prompt

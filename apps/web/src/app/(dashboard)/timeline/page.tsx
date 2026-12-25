@@ -163,7 +163,7 @@ export default function TimelinePage() {
         </div>
       </div>
 
-      <div className={cn('grid gap-x-20', trends.length > 0 && 'lg:grid-cols-[2.2fr_1fr]')}>
+      <div className={cn('grid grid-cols-1 gap-x-20', trends.length > 0 && 'lg:grid-cols-[2.2fr_1fr]')}>
         <div>
           {loading && !events.length ? (
             <div className="mt-8">

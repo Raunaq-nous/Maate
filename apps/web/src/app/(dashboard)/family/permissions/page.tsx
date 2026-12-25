@@ -187,7 +187,7 @@ export default function CaregiverPermissionsPage() {
         </>
       }
     >
-      <div className="grid gap-x-20 lg:grid-cols-[1.5fr_1fr]">
+      <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[1.5fr_1fr]">
         <Section
           title="Active Doctor Consultation Links"
           aside={loading ? undefined : `${doctorShares.length} links generated`}
@@ -277,7 +277,7 @@ export default function CaregiverPermissionsPage() {
             Add a family member first. Then you can let somebody else help with their boxes.
           </Empty>
         ) : (
-          <div className="grid gap-x-20 gap-y-10 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-20 gap-y-10 lg:grid-cols-2">
             {ownedMembers.map((m) => (
               <div key={m.id}>
                 <h3 className="h3 mb-3">

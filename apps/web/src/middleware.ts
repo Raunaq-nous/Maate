@@ -13,6 +13,8 @@ const PUBLIC_ROUTES = [
   '/reset-password',
   // A doctor opens this link without an account
   '/shared/doctor',
+  '/terms',
+  '/privacy',
   '/',
 ];
 const AUTH_ROUTES = ['/login', '/register'];

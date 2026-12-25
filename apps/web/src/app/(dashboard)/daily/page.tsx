@@ -51,7 +51,7 @@ export default function DailyPage() {
         </div>
       ) : (
         <>
-          <div className="grid gap-x-20 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-2">
             {on('food') && <Food day={data} send={send} />}
             {on('sugar') && <Sugar day={data} send={send} />}
             {on('water') && <Water day={data} send={send} />}

@@ -14,7 +14,7 @@ import {
   Headers,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/auth/jwt-auth.guard';
+import { OwnAccount, CurrentUser } from '../../common/auth/jwt-auth.guard';
 import { ComplianceService } from './compliance.service';
 import { RequestExportDto, DataErasureDto } from './dto/compliance.dto';
 
@@ -51,6 +51,7 @@ export class ComplianceController {
   }
 
   @Post('erasure')
+  @OwnAccount()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Execute Right to Erasure (anonymizes PII, soft-deletes user, revokes sessions)' })
   async executeErasure(

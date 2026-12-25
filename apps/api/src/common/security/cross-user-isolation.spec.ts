@@ -12,6 +12,7 @@ describe('Cross-User Data Isolation (Security & HIPAA Partitioning)', () => {
   let prisma: any;
   let redis: any;
   let documentService: DocumentService;
+  let storage: any;
   let timelineService: TimelineService;
   let chatService: ChatService;
   let familyService: FamilyService;
@@ -66,11 +67,12 @@ describe('Cross-User Data Isolation (Security & HIPAA Partitioning)', () => {
       delByPrefix: jest.fn().mockResolvedValue(1),
     };
 
-    const mockStorageService: any = {
+    const mockStorageService: any = (storage = {
       getUploadUrl: jest.fn(),
       getDownloadUrl: jest.fn(),
       getFileMetadata: jest.fn(),
-    };
+      deleteFile: jest.fn(),
+    });
 
     const mockProcessingService: any = {
       enqueue: jest.fn(),
@@ -161,21 +163,25 @@ describe('Cross-User Data Isolation (Security & HIPAA Partitioning)', () => {
       expect(result.data[0]?.userId).toBe(USER_A);
     });
 
-    it('should prevent User B from archiving User A document', async () => {
-      prisma.document.updateMany.mockImplementation(({ where }: any) => {
-        if (where.userId === USER_B && where.id === 'doc-priya-1') {
-          return Promise.resolve({ count: 0 });
-        }
-        return Promise.resolve({ count: 1 });
-      });
-
-      const res = await documentService.archive(USER_B, 'doc-priya-1');
-      // updateMany ensures where.userId matches, resulting in 0 rows updated
-      expect(prisma.document.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'doc-priya-1', userId: USER_B },
-        }),
+    it('should prevent User B from removing User A document', async () => {
+      prisma.document.findFirst.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.userId === USER_A ? { id: where.id, fileUrl: 'users/a/scan.pdf' } : null),
       );
+
+      await expect(documentService.remove(USER_B, 'doc-priya-1')).rejects.toThrow('Document not found');
+      expect(storage.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('should delete the scan and every row when the owner removes a paper', async () => {
+      prisma.document.findFirst.mockResolvedValue({ id: 'doc-priya-1', fileUrl: 'users/a/scan.pdf' });
+      prisma.document.delete = jest.fn();
+      prisma.fileUpload = { deleteMany: jest.fn() };
+      prisma.timelineEvent.deleteMany = jest.fn();
+      prisma.$transaction = jest.fn();
+
+      await documentService.remove(USER_A, 'doc-priya-1');
+      expect(storage.deleteFile).toHaveBeenCalledWith('users/a/scan.pdf');
+      expect(prisma.document.delete).toHaveBeenCalledWith({ where: { id: 'doc-priya-1' } });
     });
   });
 

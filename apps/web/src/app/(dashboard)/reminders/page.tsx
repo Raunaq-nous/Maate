@@ -178,7 +178,7 @@ export default function RemindersPage() {
         )}
       </div>
 
-      <div className="grid gap-x-20 lg:grid-cols-[1.7fr_1fr]">
+      <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[1.7fr_1fr]">
         <div>
           {/* ─── Today ────────────────────────── */}
           <Section

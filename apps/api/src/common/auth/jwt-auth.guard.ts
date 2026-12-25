@@ -21,6 +21,7 @@ import { JwtPayload } from '../../modules/auth/services/token.service';
 export type { JwtPayload };
 
 import { PrismaService } from '../database/database.module';
+import { AccessLevel } from '@maate/database';
 import { AuditService, AuditAction } from '../audit/audit.service';
 
 // ─── JWT Auth Guard ─────────────────────────
@@ -73,7 +74,13 @@ export class JwtAuthGuard implements CanActivate {
       const patientIdHeader = request.headers['x-patient-id'];
       const patientId = Array.isArray(patientIdHeader) ? patientIdHeader[0] : patientIdHeader;
 
-      if (patientId && patientId !== payload.sub) {
+      // Login, account and voice belong to the person signed in, whoever's papers are open
+      const ownAccount = this.reflector.getAllAndOverride<boolean>('ownAccount', [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+
+      if (patientId && patientId !== payload.sub && !ownAccount) {
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         if (!uuidRegex.test(patientId)) {
           throw new ForbiddenException('Invalid family member profile ID');
@@ -95,6 +102,15 @@ export class JwtAuthGuard implements CanActivate {
 
           if (!hasSharedPermission) {
             throw new ForbiddenException('You do not have access to this family member profile');
+          }
+          if (hasSharedPermission.accessLevel === AccessLevel.EMERGENCY) {
+            throw new ForbiddenException('You only get urgent alerts for this person');
+          }
+          if (
+            hasSharedPermission.accessLevel === AccessLevel.VIEW &&
+            !['GET', 'HEAD'].includes(request.method)
+          ) {
+            throw new ForbiddenException('You can look at these records, but not change them');
           }
         }
 
@@ -192,6 +208,9 @@ export class FamilyPermissionGuard implements CanActivate {
 // ─── Decorators ─────────────────────────────
 
 export const Public = () => SetMetadata('isPublic', true);
+
+/** The route acts on the signed-in account. The chosen family profile does not apply. */
+export const OwnAccount = () => SetMetadata('ownAccount', true);
 
 export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
 

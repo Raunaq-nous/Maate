@@ -34,6 +34,11 @@ export class MailService {
     }
   }
 
+  /** False without SMTP settings: nobody can get a code or a link by email. */
+  get ready(): boolean {
+    return !!this.transporter;
+  }
+
   async sendMail(to: string, subject: string, text: string, html?: string) {
     const from = this.configService.get<string>('SMTP_FROM', 'Maate Health <noreply@maate.health>');
     if (this.transporter) {
@@ -45,10 +50,13 @@ export class MailService {
           text,
           html,
         });
-        this.logger.log(`Email sent successfully to ${to}`);
+        this.logger.log('Email sent');
       } catch (error) {
-        this.logger.error(`Failed to send email to ${to}`, error);
+        this.logger.error('Failed to send email', error);
       }
+    } else if (this.configService.get('NODE_ENV') === 'production' || this.configService.get('NODE_ENV') === 'staging') {
+      // The text can hold a login code or a reset link. Those never go to a server log.
+      this.logger.error('SMTP is not set up, so an email was not sent');
     } else {
       this.logger.log(
         `\n========================================` +

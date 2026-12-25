@@ -84,7 +84,7 @@ export function ReportUploader() {
             }}
           />
         </div>
-        <p className="small mt-6">Max size 10MB. Secure & HIPAA Compliant</p>
+        <p className="small mt-6">Max size 10MB. Only you, and the people you choose, can open them.</p>
       </div>
 
       {files.length > 0 && (

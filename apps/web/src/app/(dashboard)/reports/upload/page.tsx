@@ -15,7 +15,7 @@ export default function ReportUploadPage() {
       lede="Upload and securely process your clinical reports. Maate reads them, and you check."
       back={{ href: '/records', label: 'Papers' }}
     >
-      <div className="mt-10 grid gap-x-16 lg:grid-cols-[1.7fr_1fr]">
+      <div className="mt-10 grid grid-cols-1 gap-x-16 lg:grid-cols-[1.7fr_1fr]">
         <ReportUploader />
         <div>
           <Section title="Filing Tips" className="max-lg:mt-12 lg:!mt-0">

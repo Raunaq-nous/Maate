@@ -161,9 +161,10 @@ export class ChatService {
         where: { userId, status: 'ACTIVE', deletedAt: null },
         select: { conditionName: true, severity: true },
       }),
-      this.prisma.medication.findMany({
-        where: { userId, status: 'ACTIVE', deletedAt: null },
-        select: { name: true, dosage: true, frequency: true },
+      // The medicines the person confirmed. That is where the reminders come from, too.
+      this.prisma.medicineReminder.findMany({
+        where: { userId, isActive: true, deletedAt: null },
+        select: { medicineName: true, dosage: true, timesOfDay: true, endDate: true },
       }),
       this.prisma.vitalSign.findMany({
         where: { userId },
@@ -185,7 +186,9 @@ export class ChatService {
 
     const healthProfile = {
       conditions: conditions.map((c) => c.conditionName),
-      medications: medications.map((m) => `${m.name} (${m.dosage})`),
+      medications: medications
+        .filter((m) => !m.endDate || m.endDate.getTime() > Date.now() - 86_400_000)
+        .map((m) => [m.medicineName, m.dosage, m.timesOfDay.length && `at ${m.timesOfDay.join(' and ')}`].filter(Boolean).join(' ')),
       latest_vitals: vitalsMap,
       allergies: Array.isArray(user?.allergiesJson) ? (user?.allergiesJson as string[]) : [],
       today: (await this.daily?.inWords(userId)) ?? null,

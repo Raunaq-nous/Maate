@@ -1,6 +1,6 @@
 // ============================================
 // MAATE WEB — Login Page
-// Secure authentication with Social & Email
+// Email and password
 // ============================================
 
 'use client';
@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 
 export default function LoginPage() {
-  const { login, socialAuth, isLoading } = useAuth();
+  const { login, isLoading } = useAuth();
 
   const {
     register,
@@ -58,18 +58,6 @@ export default function LoginPage() {
           </Link>
         </div>
       </form>
-
-      <div className="mt-9 border-t border-line pt-6">
-        <p className="small mb-3">Or continue with</p>
-        <div className="flex gap-3">
-          <Button variant="outline" onClick={() => socialAuth('google')} disabled={isLoading}>
-            Google
-          </Button>
-          <Button variant="outline" onClick={() => socialAuth('apple')} disabled={isLoading}>
-            Apple
-          </Button>
-        </div>
-      </div>
 
       <p className="mt-9">
         Don’t have an account?{' '}

@@ -7,7 +7,7 @@
 import { Button } from '@/components/ui/button';
 import { RowsSkeleton } from '@/components/ui/skeleton';
 import type { useDay } from '@/hooks/use-day';
-import { BOXES, GRACE_MINUTES } from '@/lib/boxes';
+import { BOXES, isLate } from '@/lib/boxes';
 import { mealWords } from '@/lib/papers';
 import { cn } from '@/lib/utils';
 import { Check, Trash2 } from 'lucide-react';
@@ -29,9 +29,9 @@ export function DoseList({ day, manage }: { day: Day; manage?: boolean }) {
   const clock = day.now.getHours() * 60 + day.now.getMinutes();
   return (
     <ul className="rows">
-      {rows.map(({ med, time, taken, snoozed, box }) => {
-        const [h, m] = time.split(':').map(Number);
-        const late = !taken && !snoozed && clock >= h! * 60 + m! + GRACE_MINUTES;
+      {rows.map(({ box, ...dose }) => {
+        const { med, time, taken, snoozed } = dose;
+        const late = isLate(dose, clock);
         return (
           <li key={med.id + time} className="row flex-wrap sm:flex-nowrap">
             <span

@@ -95,11 +95,14 @@ Before launching staging, you must replace the following placeholders across you
 | **`.env.staging`** | `STAGING_API_DOMAIN` | Set to your API domain (e.g. `api.staging.example.com`). |
 | **`.env.staging`** | `R2_S3_ENDPOINT` | Set to `https://<account_id>.r2.cloudflarestorage.com`. |
 | **`.env.staging`** | `R2_ACCESS_KEY_ID` & `R2_SECRET_ACCESS_KEY` | Set to Cloudflare R2 API Token credentials. |
+| **`.env.staging`** | `WEB_URL` | The address of the website. Links in emails open there. Empty means the first address in `CORS_ORIGINS`. |
+| **`.env.staging`** | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Needed for sign-up codes and password resets. With them set, nobody can log in before proving their email address. Without them no email is sent, and a forgotten password cannot be reset. |
 | **`.env.staging`** | `GROQ_API_KEY` | Real Groq API key from console.groq.com. |
 | **`.env.staging`** | `GOOGLE_VISION_API_KEY` | Google Cloud key restricted to the Cloud Vision API (the project needs billing on). Reads handwriting. |
 | **`.env.staging`** | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Run `npx web-push@3 generate-vapid-keys` once. Without them no reminder reaches a phone. |
 | **`.env.staging`** | `VOICE_SERVICE_URL` | Optional. `http://voice-service:8000`, on a server with 8 GB of memory. Then add `--profile voice` to the compose commands. See `services/voice-service/README.md`. |
 | **`apps/web` (Vercel)** | `NEXT_PUBLIC_API_URL` | Set to `https://api.staging.yourdomain.com/api/v1`. |
+| **`apps/web` (Vercel)** | `NEXT_PUBLIC_CONTACT_EMAIL` | The address people write to about their data. Shown on `/privacy` and `/terms`. |
 
 ---
 
@@ -202,6 +205,9 @@ crontab -e
 # Add this line:
 0 2 * * * cd /opt/maate && ./scripts/backup-postgres.sh >> /var/log/maate-backup.log 2>&1
 ```
+
+### Throw Old Backups Away
+The script deletes local copies after three days, but never the ones in R2. Deleted accounts live on in those. In the R2 bucket settings add an object lifecycle rule: prefix `backups/`, delete after 30 days.
 
 ### Restore Procedure & Verification
 To restore from an R2 backup:

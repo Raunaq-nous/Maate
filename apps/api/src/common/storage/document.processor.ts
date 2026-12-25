@@ -57,15 +57,14 @@ export class DocumentProcessor {
 
   // ─── Virus Scan ────────────────────────────
   private async runVirusScan(data: FileProcessingJob): Promise<void> {
-    this.logger.log(`Virus scan started: doc=${data.documentId}`);
+    // No scanner is connected yet. Write that down instead of calling the file clean.
     try {
       await this.prisma.fileUpload.updateMany({
         where: { storedPath: data.fileKey },
-        data: { scanStatus: 'COMPLETED', scanResult: 'CLEAN' },
+        data: { scanStatus: 'COMPLETED', scanResult: 'NOT_SCANNED' },
       });
-      this.logger.log(`Virus scan clean: doc=${data.documentId}`);
     } catch (err: any) {
-      this.logger.error(`Virus scan failed: doc=${data.documentId}`, err?.message || err);
+      this.logger.error(`Could not record the scan state: doc=${data.documentId}`, err?.message || err);
     }
   }
 
@@ -143,6 +142,7 @@ export class DocumentProcessor {
         { lab_report: 'LAB_REPORT', prescription: 'PRESCRIPTION' } as const
       )[ocrData.structured_data?.metadata?.detected_type as 'lab_report' | 'prescription'];
       if (detectedType) data.documentType = detectedType;
+      const paperDate: string | undefined = ocrData.structured_data?.metadata?.document_date;
 
       // 4. Save OCR results
       await this.prisma.ocrResult.upsert({
@@ -166,7 +166,11 @@ export class DocumentProcessor {
 
       await this.prisma.document.update({
         where: { id: data.documentId },
-        data: { ocrStatus: 'COMPLETED', ...(detectedType && { documentType: detectedType }) },
+        data: {
+          ocrStatus: 'COMPLETED',
+          ...(detectedType && { documentType: detectedType }),
+          ...(paperDate && { documentDate: new Date(paperDate) }),
+        },
       });
 
       this.logger.log(`AI OCR completed: doc=${data.documentId} in ${processingTimeMs}ms`);

@@ -131,8 +131,16 @@ export class ComplianceService {
 
     // 2. Comprehensive PHI Scrubbing & Deletion
     // A. Documents & S3 storage deletion
-    const documents = await this.prisma.document.findMany({
+    // The papers of the family profiles this person made go too
+    const familyMembers = await this.prisma.familyMember.findMany({
       where: { userId },
+      select: { id: true },
+    });
+    const familyMemberIds = familyMembers.map((fm) => fm.id);
+    const everyone = { userId: { in: [userId, ...familyMemberIds] } };
+
+    const documents = await this.prisma.document.findMany({
+      where: everyone,
       select: { id: true, fileUrl: true },
     });
 
@@ -145,6 +153,7 @@ export class ComplianceService {
         }
       }
     }
+    await this.prisma.fileUpload.deleteMany({ where: everyone });
 
     const docIds = documents.map((d) => d.id);
     if (docIds.length > 0) {
@@ -189,21 +198,10 @@ export class ComplianceService {
     await this.prisma.userMfa.deleteMany({ where: { userId } });
 
     // D. Family Members & Associated Shadow Users
-    const familyMembers = await this.prisma.familyMember.findMany({
-      where: { userId },
-      select: { id: true },
+    await this.prisma.accessPermission.deleteMany({
+      where: { OR: [{ familyMemberId: { in: familyMemberIds } }, { userId }, { grantedById: userId }] },
     });
-    const familyMemberIds = familyMembers.map((fm) => fm.id);
     if (familyMemberIds.length > 0) {
-      await this.prisma.accessPermission.deleteMany({
-        where: {
-          OR: [
-            { familyMemberId: { in: familyMemberIds } },
-            { userId },
-            { grantedById: userId },
-          ],
-        },
-      });
       await this.prisma.familyMember.deleteMany({ where: { id: { in: familyMemberIds } } });
       // Delete shadow user rows created for managed family profiles
       await this.prisma.user.deleteMany({ where: { id: { in: familyMemberIds } } });
@@ -217,6 +215,12 @@ export class ComplianceService {
         fullName: 'Deleted User',
         email: anonymizedEmail,
         phone: null,
+        passwordHash: null,
+        dateOfBirth: null,
+        gender: null,
+        bloodGroup: null,
+        heightCm: null,
+        weightKg: null,
         emergencyContact: null,
         allergiesJson: Prisma.DbNull,
         avatarUrl: null,

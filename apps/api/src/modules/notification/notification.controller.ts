@@ -4,7 +4,7 @@
 
 import { Controller, Post, Get, Body, Delete, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/auth/jwt-auth.guard';
+import { OwnAccount, CurrentUser } from '../../common/auth/jwt-auth.guard';
 import { NotificationService } from './notification.service';
 import { PrismaService } from '../../common/database/database.module';
 import { IsNotEmpty, IsString, IsOptional } from 'class-validator';
@@ -25,6 +25,7 @@ export class NotificationController {
   ) {}
 
   @Post('register-device')
+  @OwnAccount()
   @ApiOperation({ summary: 'Register a device push token' })
   async registerDevice(
     @CurrentUser() user: any,

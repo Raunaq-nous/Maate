@@ -12,6 +12,16 @@ import { QueryTrendsDto } from './dto/health.dto';
 
 export type PeriodKey = '7D' | '1M' | '3M' | '6M' | '1Y';
 
+interface LabReading {
+  name: string;
+  date: string;
+  value: number;
+  unit: string;
+  referenceRange: string;
+  status: string;
+  isAbnormal: boolean;
+}
+
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
@@ -31,12 +41,13 @@ export class AnalyticsService {
 
     const { start, end } = this.periodToDates(period);
 
-    const [adherence, waterIntake, sleepTrends, healthTrends, healthScore] = await Promise.all([
+    const [adherence, waterIntake, sleepTrends, healthTrends, healthScore, labs] = await Promise.all([
       this.getMedicationAdherence(userId, start, end),
       this.getWaterIntake(userId, start, end),
       this.getSleepTrends(userId, start, end),
       this.getHealthTrends(userId, start, end),
       this.computeHealthScore(userId, start, end),
+      this.latestLabs(userId),
     ]);
 
     const result = {
@@ -46,6 +57,7 @@ export class AnalyticsService {
       sleepTrends,
       healthTrends,
       healthScore,
+      labs,
     };
 
     // Cache for 2 minutes
@@ -95,34 +107,77 @@ export class AnalyticsService {
     }
 
     if (query.parameterName) {
-      const records = await this.prisma.labParameter.findMany({
-        where: {
-          parameterName: { contains: query.parameterName, mode: 'insensitive' },
-          labReport: {
-            userId,
-            reportDate: { gte: start, lte: end },
-          },
-        },
-        include: { labReport: true },
-        orderBy: { labReport: { reportDate: 'asc' } },
-      });
+      // Papers come from many years, so all of them count unless a period is asked for
+      const records = (await this.labReadings(userId, query.period ? start : undefined, end)).filter(
+        (r) => r.name.toLowerCase() === query.parameterName!.toLowerCase(),
+      );
 
       return {
         parameterName: query.parameterName,
-        period,
+        period: query.period ?? 'ALL',
         count: records.length,
-        dataPoints: records.map((r) => ({
-          date: format(r.labReport.reportDate, 'yyyy-MM-dd'),
-          value: r.value,
-          unit: r.unit,
-          referenceRange: r.referenceRange,
-          isAbnormal: r.isAbnormal,
-        })),
+        dataPoints: records.map(({ name, ...r }) => ({ ...r, value: String(r.value) })),
       };
     }
 
     // Default: return all active vital signs overview
     return this.getHealthTrends(userId, start, end);
+  }
+
+  // ─── Lab values from the papers ───────────
+  // One value per test and day, oldest first. The date is the one printed on the paper.
+  private async labReadings(userId: string, start: Date | undefined, end: Date) {
+    const papers = await this.prisma.document.findMany({
+      where: { userId, deletedAt: null, ocrStatus: 'COMPLETED' },
+      select: {
+        documentDate: true,
+        createdAt: true,
+        ocrResult: { select: { structuredData: true } },
+      },
+    });
+    const best = new Map<string, LabReading & { confidence: number }>();
+    for (const paper of papers) {
+      const at = paper.documentDate ?? paper.createdAt;
+      if (at > end || (start && at < start)) continue;
+      // documentDate is a plain day stored at UTC midnight
+      const date = at.toISOString().slice(0, 10);
+      const tests = (paper.ocrResult?.structuredData as { tests?: any[] } | null)?.tests;
+      for (const t of Array.isArray(tests) ? tests : []) {
+        const name = String(t.parameter || t.test_name || t.name || '').trim();
+        const value = Number(t.value);
+        // A value the reader itself doubts must not bend a trend
+        if (!name || !t.value || !Number.isFinite(value) || t.status === 'NEEDS_VERIFICATION') continue;
+        const confidence = Number(t.confidence) || 0;
+        const key = `${name.toLowerCase()} ${date}`;
+        if ((best.get(key)?.confidence ?? -1) >= confidence) continue;
+        best.set(key, {
+          name,
+          date,
+          value,
+          unit: String(t.unit || ''),
+          referenceRange: String(t.reference_range || ''),
+          status: String(t.status || ''),
+          isAbnormal: t.status === 'HIGH' || t.status === 'LOW',
+          confidence,
+        });
+      }
+    }
+    const readings = [...best.values()].sort((a, b) => a.date.localeCompare(b.date));
+    // Another unit is another scale: keep the readings that match the newest one
+    const unit = new Map(readings.map((r) => [r.name.toLowerCase(), r.unit.toLowerCase()]));
+    return readings
+      .filter((r) => r.unit.toLowerCase() === unit.get(r.name.toLowerCase()))
+      .map(({ confidence, ...r }): LabReading => r);
+  }
+
+  // ─── The newest value of every test ───────
+  async latestLabs(userId: string) {
+    const newest = new Map(
+      (await this.labReadings(userId, undefined, endOfDay(new Date()))).map((r) => [r.name.toLowerCase(), r]),
+    );
+    const all = [...newest.values()].filter((r) => r.status);
+    const off = all.filter((r) => r.isAbnormal);
+    return { total: all.length, abnormal: off.length, names: off.map((r) => r.name) };
   }
 
   // ─── Medication Adherence ─────────────────
@@ -308,43 +363,24 @@ export class AnalyticsService {
     }
 
     // 4. Lab Parameters from reports
-    const keyLabParams = ['Hemoglobin', 'Blood Sugar', 'Cholesterol', 'Creatinine'];
-    for (const paramName of keyLabParams) {
-      // If we already added from vitals, skip duplicate
-      if (paramName === 'Blood Sugar' && sugarReadings.length > 0) continue;
-
-      const records = await this.prisma.labParameter.findMany({
-        where: {
-          parameterName: { contains: paramName, mode: 'insensitive' },
-          labReport: {
-            userId,
-            reportDate: { gte: start, lte: end },
-          },
-        },
-        include: { labReport: true },
-        orderBy: { labReport: { reportDate: 'asc' } },
-        take: 20,
+    const labs = await this.labReadings(userId, undefined, end);
+    for (const name of ['HbA1c', 'Fasting Glucose', 'Hemoglobin', 'Total Cholesterol', 'Creatinine']) {
+      const records = labs.filter((r) => r.name.toLowerCase() === name.toLowerCase()).slice(-20);
+      const latest = records[records.length - 1];
+      if (!latest) continue;
+      const previous = records[records.length - 2];
+      const diff = previous ? +(latest.value - previous.value).toFixed(1) : 0;
+      trends.push({
+        parameter: name,
+        value: String(latest.value),
+        unit: latest.unit,
+        referenceRange: latest.referenceRange,
+        isAbnormal: latest.isAbnormal,
+        status: latest.isAbnormal ? latest.status.toLowerCase() : 'normal',
+        trend: diff > 0 ? `+${diff}` : `${diff}`,
+        trendDirection: diff > 0 ? 'UP' : diff < 0 ? 'DOWN' : 'STABLE',
+        sparkline: records.map((r) => r.value),
       });
-
-      if (records.length > 0) {
-        const latest = records[records.length - 1]!;
-        const previous = records.length >= 2 ? records[records.length - 2] : null;
-        const latestVal = parseFloat(latest.value) || 0;
-        const prevVal = previous ? parseFloat(previous.value) || null : null;
-        const diff = prevVal !== null ? +(latestVal - prevVal).toFixed(1) : 0;
-
-        trends.push({
-          parameter: paramName,
-          value: latest.value,
-          unit: latest.unit || '',
-          referenceRange: latest.referenceRange || '',
-          isAbnormal: latest.isAbnormal,
-          status: latest.isAbnormal ? (diff > 0 ? 'high' : 'low') : 'normal',
-          trend: diff > 0 ? `+${diff}` : `${diff}`,
-          trendDirection: diff > 0 ? 'UP' : diff < 0 ? 'DOWN' : 'STABLE',
-          sparkline: records.map((r) => parseFloat(r.value) || 0),
-        });
-      }
     }
 
     return trends;
@@ -355,12 +391,7 @@ export class AnalyticsService {
     const adherence = await this.getMedicationAdherence(userId, start, end);
     const adherenceScore = adherence.rate; // 0-100
 
-    const abnormalLabs = await this.prisma.labParameter.count({
-      where: {
-        isAbnormal: true,
-        labReport: { userId, reportDate: { gte: start, lte: end } },
-      },
-    });
+    const abnormalLabs = (await this.latestLabs(userId)).abnormal;
 
     const abnormalVitals = await this.prisma.vitalSign.count({
       where: {

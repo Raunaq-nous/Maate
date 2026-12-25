@@ -192,7 +192,7 @@ export default function DashboardHome() {
           </div>
         )}
 
-        <div className="grid gap-x-20 lg:grid-cols-[1.35fr_1fr]">
+        <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[1.35fr_1fr]">
           <Section
             title="Daily Medications"
             aside={day.meds.length ? `${left} Remaining` : undefined}
@@ -253,10 +253,16 @@ export default function DashboardHome() {
         <Section title="How it is going" aside="The last seven days">
           <div className="grid gap-x-10 gap-y-8 border-t border-line pt-7 sm:grid-cols-3">
             <Number
-              name="Health Score"
-              value={stats?.healthScore?.score}
-              unit="/100"
-              note="Medicines, test results and activity together"
+              name="Outside the usual range"
+              value={stats?.labs?.total ? stats.labs.abnormal : undefined}
+              unit={`of ${stats?.labs?.total} tests`}
+              note={
+                !stats?.labs?.total
+                  ? 'Appears after the first lab report'
+                  : stats.labs.abnormal
+                    ? `${stats.labs.names.slice(0, 3).join(', ')}${stats.labs.names.length > 3 ? ' and others' : ''}. From the newest report of each`
+                    : 'From the newest report of each test'
+              }
               loading={!stats && papers === null}
             />
             <Number
@@ -286,7 +292,7 @@ export default function DashboardHome() {
           </div>
         </Section>
 
-        <div className="grid gap-x-20 lg:grid-cols-[1.35fr_1fr]">
+        <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[1.35fr_1fr]">
           <Section
             title="Recent Reports"
             aside={

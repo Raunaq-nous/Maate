@@ -270,7 +270,7 @@ export default function AIChatInterface() {
       title="Tell me, or ask me"
       lede="Say what you ate, drank or measured. Or ask about your papers."
     >
-      <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-[1fr_300px]">
+      <div className="mt-10 grid grid-cols-1 gap-x-16 gap-y-10 lg:grid-cols-[1fr_300px]">
         <div className="flex min-w-0 flex-col">
           {/* ─── Conversation ───────────────────── */}
           <div

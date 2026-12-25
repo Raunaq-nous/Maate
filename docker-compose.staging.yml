@@ -216,6 +216,7 @@ services:
       - S3_FORCE_PATH_STYLE=false
       # Staging CORS & Security Restrictions
       - CORS_ORIGINS=${CORS_ORIGINS}
+      - WEB_URL=${WEB_URL:-}
       - ENABLE_DEV_TOOLS=false
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-587}

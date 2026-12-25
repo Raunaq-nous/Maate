@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { Download, Search, Share2 } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 /** Shown only at /reports/demo, and always labelled as an example. */
@@ -98,6 +98,8 @@ export default function ReportSummaryPage() {
   const id = params?.id as string;
   const example = id === '1' || id === 'demo';
   const { toast } = useToast();
+  const router = useRouter();
+  const [removing, setRemoving] = useState(false);
   const [doc, setDoc] = useState<any>(example ? EXAMPLE.doc : null);
   const [summary, setSummary] = useState<any>(example ? EXAMPLE.summary : null);
   const [trends, setTrends] = useState<Trend[]>(example ? EXAMPLE.trends : []);
@@ -156,6 +158,27 @@ export default function ReportSummaryPage() {
       });
     } finally {
       setGrantingConsent(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!confirm('Remove this paper? The scan and everything read from it are deleted for good.'))
+      return;
+    try {
+      setRemoving(true);
+      await apiClient.delete(`/documents/${id}`);
+      toast({
+        title: 'Paper removed',
+        description: 'Reminders you made from it stay. You can stop those in The week.',
+      });
+      router.push('/records');
+    } catch (err: any) {
+      toast({
+        title: 'Could not remove it',
+        description: err.response?.data?.message || 'Please try again.',
+        variant: 'destructive',
+      });
+      setRemoving(false);
     }
   };
 
@@ -222,6 +245,11 @@ export default function ReportSummaryPage() {
             <Download size={18} aria-hidden="true" />
             PDF
           </Button>
+          {!example && (
+            <Button variant="destructive" onClick={remove} disabled={removing}>
+              {removing ? 'Removing...' : 'Remove'}
+            </Button>
+          )}
         </>
       }
     >
@@ -246,7 +274,7 @@ export default function ReportSummaryPage() {
         </div>
       )}
 
-      <div className="mt-10 grid gap-x-16 gap-y-12 lg:grid-cols-[1.75fr_1fr]">
+      <div className="mt-10 grid grid-cols-1 gap-x-16 gap-y-12 lg:grid-cols-[1.75fr_1fr]">
         <div className="min-w-0">
           {/* ─── In plain words ───────────────────── */}
           {text ? (

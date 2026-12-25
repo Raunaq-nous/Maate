@@ -1,6 +1,6 @@
 // ============================================
 // Maate API Client — Axios Foundation
-// HIPAA-ready · Secure · Automated Token Refresh
+// Signs requests and renews the token
 // ============================================
 
 import axios, { InternalAxiosRequestConfig } from "axios";
@@ -58,7 +58,9 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // A 401 from login or a code means it was wrong. Reloading the page would hide that message.
+    const signingIn = originalRequest?.url?.startsWith("/auth/");
+    if (error.response?.status === 401 && !signingIn && !originalRequest._retry) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });

@@ -83,12 +83,12 @@ export default function DoctorPortalPage() {
     return (
       <>
         {top}
-        <main className="page grid gap-x-20 gap-y-12 lg:grid-cols-[1.5fr_1fr]">
+        <main className="page grid grid-cols-1 gap-x-20 gap-y-12 lg:grid-cols-[1.5fr_1fr]">
           <div>
             <h1 className="title">This door is closed</h1>
             <p className="lede">Access Restricted. {error}</p>
             <div className="sticky-note mt-8 max-w-[40em]">
-              <h2 className="h3">HIPAA / DPDP Privacy Notice</h2>
+              <h2 className="h3">Why it is closed</h2>
               <p className="mt-1">
                 Access to this health record is governed by patient consent. Share links expire
                 automatically or can be revoked by the patient at any time.
@@ -134,7 +134,7 @@ export default function DoctorPortalPage() {
           Shared: {shareInfo.sharedResources?.map((r: string) => words(r)).join(', ')}
         </p>
 
-        <div className="grid gap-x-20 lg:grid-cols-[1.7fr_1fr]">
+        <div className="grid grid-cols-1 gap-x-20 lg:grid-cols-[1.7fr_1fr]">
           <div className="min-w-0">
             <Section
               title="Medical Documents & Diagnostic Reports"
@@ -253,7 +253,7 @@ function Paper({ doc: d }: { doc: any }) {
   return (
     <article className="sheet">
       <p className="small">
-        {paperKind(d.documentType)}, Report Date: {format(parseISO(d.createdAt), 'd MMMM yyyy')}
+        {paperKind(d.documentType)}, Report Date: {format(parseISO(d.documentDate || d.createdAt), 'd MMMM yyyy')}
       </p>
       <h3 className="h2 mt-1">{d.title}</h3>
       {d.aiSummary && (
