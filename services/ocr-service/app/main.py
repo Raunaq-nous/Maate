@@ -41,9 +41,11 @@ app.add_middleware(
 )
 
 
-def read_document(content: bytes, content_type: str | None, document_type: str) -> dict:
+def read_document(
+    content: bytes, content_type: str | None, document_type: str, allow_cloud: bool = False
+) -> dict:
     """File → pages → lines → lab results and medicines."""
-    engine = OCREngine()
+    engine = OCREngine(allow_cloud)
     lines: list[tuple[str, float]] = []
     needed_ocr = False
     for page in ImagePreprocessor().pages(content, content_type):
@@ -81,7 +83,8 @@ class OCRExtractRequest(BaseModel):
 async def extract_upload(
     file: UploadFile = File(...),
     document_id: str = Form("unknown"),
-    document_type: str = Form("lab_report")
+    document_type: str = Form("lab_report"),
+    allow_cloud: bool = Form(False),
 ):
     """
     Extract text from uploaded file.
@@ -91,7 +94,7 @@ async def extract_upload(
         if not content:
             raise HTTPException(400, "Empty file uploaded")
         
-        return {"data": await run_in_threadpool(read_document, content, file.content_type, document_type)}
+        return {"data": await run_in_threadpool(read_document, content, file.content_type, document_type, allow_cloud)}
     except HTTPException:
         raise
     except Exception as e:

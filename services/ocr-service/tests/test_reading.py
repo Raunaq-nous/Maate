@@ -129,7 +129,7 @@ def test_vision_reading_always_needs_a_person(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_VISION_API_KEY", "k")
     monkeypatch.setattr("httpx.post", lambda *a, **k: Reply({"responses": [body]}))
     monkeypatch.setattr(ocr_engine.OCREngine, "_tesseract_extract", lambda *a: [("Tal Uelfn", 0.4)])
-    result = read_document(as_bytes(picture(["x"]), "PNG"), "image/png", "prescription")
+    result = read_document(as_bytes(picture(["x"]), "PNG"), "image/png", "prescription", allow_cloud=True)
     (m,) = result["structured_data"]["medications"]
     assert result["engine_used"] == "google_vision" and m["name"] == "Metformin" and m["confidence"] < 0.8
 
@@ -138,5 +138,40 @@ def test_vision_failure_keeps_the_first_reading(monkeypatch):
     monkeypatch.setattr(settings, "GOOGLE_VISION_API_KEY", "k")
     monkeypatch.setattr("httpx.post", lambda *a, **k: Reply({"responses": [{"error": {"code": 7}}]}))
     monkeypatch.setattr(ocr_engine.OCREngine, "_tesseract_extract", lambda *a: [("Tab. Real 5mg", 0.5)])
-    result = read_document(as_bytes(picture(["x"]), "PNG"), "image/png", "prescription")
+    result = read_document(as_bytes(picture(["x"]), "PNG"), "image/png", "prescription", allow_cloud=True)
     assert result["engine_used"] == "tesseract" and "Real" in result["raw_text"]
+
+
+def test_nothing_goes_to_google_without_consent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(settings, "GOOGLE_VISION_API_KEY", "k")
+    monkeypatch.setattr("httpx.post", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(ocr_engine.OCREngine, "_tesseract_extract", lambda *a: [("Tal Uelfn", 0.4)])
+    result = read_document(as_bytes(picture(["x"]), "PNG"), "image/png", "prescription")
+    assert calls == [] and result["engine_used"] == "tesseract"
+
+
+@pytest.mark.parametrize("allow,engine", [("true", "google_vision"), ("false", "tesseract"), (None, "tesseract")])
+def test_upload_endpoint_passes_consent_on(monkeypatch, allow, engine):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    sent = []
+    body = {"fullTextAnnotation": {"text": "Tab. Metformin 500mg 1-0-1"}}
+
+    def post(*args, **kwargs):
+        sent.append(kwargs["json"]["requests"][0]["image"]["content"])
+        return Reply({"responses": [body]})
+
+    monkeypatch.setattr(settings, "GOOGLE_VISION_API_KEY", "k")
+    monkeypatch.setattr("httpx.post", post)
+    monkeypatch.setattr(ocr_engine.OCREngine, "_tesseract_extract", lambda *a: [("Tal Uelfn", 0.4)])
+    # Noise is the worst case for size: a 12 megapixel photo
+    photo = as_bytes(Image.effect_noise((4000, 3000), 60), "JPEG", quality=70)
+    data = {"document_type": "prescription", **({"allow_cloud": allow} if allow else {})}
+    response = TestClient(app).post(
+        "/api/v1/ocr/upload", files={"file": ("a.jpg", photo, "image/jpeg")}, data=data
+    )
+    assert response.json()["data"]["engine_used"] == engine
+    assert all(len(content) < 10_000_000 for content in sent)

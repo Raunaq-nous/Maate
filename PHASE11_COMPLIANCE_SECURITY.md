@@ -255,6 +255,9 @@ Executed on throwaway test user `throwaway-erasure-1791222838@example.com` (`id:
 
 While Phase 11 achieves full functional compliance across DPDP and HIPAA core requirements within the application codebase, the following production-grade capabilities and realistic compliance boundaries are noted:
 
+0. **Google Cloud Vision (hard-to-read pages)**:
+   - When local OCR is unsure of a page, the whole page image goes to Google Cloud Vision, names included. This runs only while the `DATA_PROCESSING` consent is granted. A family profile without its own record uses the account holder's.
+   - The registration form, the profile page and the upload page say so. Pages already sent are outside our erasure cascade.
 1. **Third-Party LLM & Cloud Processing Boundaries (Groq / Free-Tier Provider)**:
    - External LLM inference (e.g. Meta Llama 3 / `openai/gpt-oss-120b`) is performed via the **Groq Cloud API using a free-tier developer API key**.
    - **No Business Associate Agreement (BAA) and no zero-data-retention agreement** are in place with Groq. In accordance with Groq's standard developer terms, prompt and completion payloads are subject to standard provider telemetry, logging, and operational retention policies outside of Maate's database boundaries.

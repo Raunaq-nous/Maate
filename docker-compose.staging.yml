@@ -103,6 +103,7 @@ services:
       - S3_SECRET_KEY=${R2_SECRET_ACCESS_KEY}
       - S3_BUCKET=${R2_BUCKET_NAME}
       - TESSERACT_LANG=eng
+      - GOOGLE_VISION_API_KEY=${GOOGLE_VISION_API_KEY:-}
     networks:
       - maate_staging_net
     healthcheck:

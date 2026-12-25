@@ -16,14 +16,20 @@ VISION_URL = "https://vision.googleapis.com/v1/images:annotate"
 class OCREngine:
     """Reads one page image into lines, each with its own confidence."""
 
-    def __init__(self):
+    def __init__(self, allow_cloud: bool = False):
+        # Off unless the caller has checked consent: the page leaves our server
+        self.allow_cloud = allow_cloud
         self.engine_name = "tesseract"
         # Tesseract cannot read handwriting: it scores about 0.6 on it, and 0.85+ on print
         self.confidence_threshold = 0.8
 
     def extract(self, image_data: bytes) -> list[Line]:
         lines = self._tesseract_extract(image_data)
-        if mean_confidence(lines) < self.confidence_threshold and settings.GOOGLE_VISION_API_KEY:
+        if (
+            self.allow_cloud
+            and settings.GOOGLE_VISION_API_KEY
+            and mean_confidence(lines) < self.confidence_threshold
+        ):
             try:
                 lines = self._google_vision_extract(image_data)
                 self.engine_name = "google_vision"
@@ -63,7 +69,7 @@ class OCREngine:
             json={
                 "requests": [
                     {
-                        "image": {"content": base64.b64encode(image_data).decode()},
+                        "image": {"content": base64.b64encode(for_upload(image_data)).decode()},
                         "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
                     }
                 ]
@@ -80,6 +86,17 @@ class OCREngine:
         # a person has to confirm these before they become reminders
         confidence = min([0.79, *scores])
         return [(t, confidence) for t in annotation.get("text", "").splitlines() if t.strip()]
+
+
+def for_upload(image_data: bytes) -> bytes:
+    """Vision refuses requests over 10 MB, and a phone photo as PNG can be larger than that."""
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(image_data))
+    image.thumbnail((3000, 3000))
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
 
 
 def mean_confidence(lines: list[Line]) -> float:

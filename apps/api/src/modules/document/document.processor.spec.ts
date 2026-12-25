@@ -41,6 +41,8 @@ describe('DocumentProcessor (BullMQ OCR & AI Summarization Pipeline)', () => {
       documentChunk: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      dataConsent: { findFirst: jest.fn().mockResolvedValue({ isGranted: true, withdrawnAt: null }) },
+      familyMember: { findUnique: jest.fn().mockResolvedValue(null) },
       $executeRawUnsafe: jest.fn().mockResolvedValue(1),
     };
 
@@ -91,6 +93,23 @@ describe('DocumentProcessor (BullMQ OCR & AI Summarization Pipeline)', () => {
         where: { id: 'doc-1' },
         data: { ocrStatus: 'COMPLETED', documentType: 'PRESCRIPTION' },
       });
+    });
+
+    it.each([
+      ['granted', { 'user-1': { isGranted: true, withdrawnAt: null } }, null, true],
+      ['withdrawn', { 'user-1': { isGranted: false, withdrawnAt: new Date() } }, null, false],
+      ['never asked', {}, null, false],
+      ['family profile, holder agreed', { owner: { isGranted: true, withdrawnAt: null } }, { userId: 'owner' }, true],
+      ['family profile, holder withdrew', { owner: { isGranted: false, withdrawnAt: new Date() } }, { userId: 'owner' }, false],
+    ])('should let Google read a page only with consent: %s', async (_name, consents: any, member, allowed) => {
+      prisma.dataConsent.findFirst.mockImplementation(({ where }: any) =>
+        Promise.resolve(consents[where.userId] ?? null),
+      );
+      prisma.familyMember.findUnique.mockResolvedValue(member);
+      http.post.mockReturnValueOnce(of({ data: { data: { raw_text: 'x' } } }));
+      await processor.handleProcess(job(['ocr']));
+      const body = http.post.mock.calls[0][1].getBuffer().toString();
+      expect(body).toMatch(new RegExp(`name="allow_cloud"\\r\\n\\r\\n${allowed}`));
     });
 
     it('should not send unreadable text to the AI service', async () => {

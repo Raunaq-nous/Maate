@@ -93,7 +93,9 @@ export default function RegisterPage() {
               error={errors.consentDataProcessing?.message}
             >
               [Required] I consent to processing of my health and clinical records to provide core
-              health services.
+              health services. If a page is hard to read, such as a handwritten prescription, Maate
+              sends a picture of the whole page to Google Cloud Vision to read it. That includes any
+              names on the page. If I add papers for someone else, I have asked them first.
             </Tick>
             <Tick id="consentAiSummarization" field={register('consentAiSummarization')}>
               Enable AI Document Summarization for automated lab report insights.

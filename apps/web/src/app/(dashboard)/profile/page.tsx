@@ -28,7 +28,7 @@ const PURPOSES = [
   {
     id: 'DATA_PROCESSING',
     name: 'Core Health Data Processing',
-    text: 'Authorizes storing, categorizing, and aggregating your personal clinical markers, medications, and timeline history. Required for the unified health timeline.',
+    text: 'Authorizes storing, categorizing, and aggregating your personal clinical markers, medications, and timeline history. Required for the unified health timeline. Pages that are hard to read, such as handwritten prescriptions, are sent to Google Cloud Vision as a picture of the whole page. If you turn this off, no new pages go to Google. Pages already sent cannot be called back.',
   },
 ];
 

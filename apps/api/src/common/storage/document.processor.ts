@@ -69,6 +69,26 @@ export class DocumentProcessor {
     }
   }
 
+  // ─── May hard pages go to Google Vision? ────
+  // The DATA_PROCESSING consent text names Google. No record, or a withdrawn one, means no.
+  private async mayUseCloudReader(userId: string): Promise<boolean> {
+    const latest = (id: string) =>
+      this.prisma.dataConsent.findFirst({
+        where: { userId: id, purpose: 'DATA_PROCESSING' },
+        orderBy: { createdAt: 'desc' },
+      });
+    let consent = await latest(userId);
+    if (!consent) {
+      // A family profile has no sign-up of its own: the account holder agreed for it
+      const member = await this.prisma.familyMember.findUnique({
+        where: { id: userId },
+        select: { userId: true },
+      });
+      if (member) consent = await latest(member.userId);
+    }
+    return !!(consent?.isGranted && !consent.withdrawnAt);
+  }
+
   // ─── AI OCR & Extraction ───────────────────
   private async runAiOcr(job: Job<FileProcessingJob>, data: FileProcessingJob): Promise<void> {
     this.logger.log(`AI OCR started: doc=${data.documentId}`);
@@ -95,6 +115,7 @@ export class DocumentProcessor {
       // Normalize document type for OCR service (e.g. LAB_REPORT -> lab_report, PRESCRIPTION -> prescription)
       const normalizedDocType = (data.documentType || 'LAB_REPORT').toLowerCase();
       form.append('document_type', normalizedDocType);
+      form.append('allow_cloud', String(await this.mayUseCloudReader(data.userId)));
 
       // 3. Call Python OCR Service (upload endpoint)
       this.logger.debug(

@@ -27,8 +27,9 @@ export default function ReportUploadPage() {
           </Section>
           <Section title="Clinical Privacy" className="!mt-10">
             <p className="border-t border-line pt-4">
-              Your reports are encrypted end-to-end. We use HIPAA-compliant processing to extract
-              medical data.
+              Maate reads your papers on its own server. If a page is hard to read, such as a
+              handwritten prescription, a picture of the whole page goes to Google Cloud Vision. You
+              can turn this off in your profile, under Core Health Data Processing.
             </p>
           </Section>
         </div>
