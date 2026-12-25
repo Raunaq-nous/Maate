@@ -1,0 +1,5 @@
+# Only for VOICE_ENGINE=studio, on a server with a graphics card
+-r requirements.txt
+torch==2.8.0
+torchaudio==2.8.0
+voxcpm @ git+https://github.com/OpenBMB/VoxCPM@300e4260b509066151d623dc9c0aa922cf82232b

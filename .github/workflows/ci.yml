@@ -104,6 +104,18 @@ jobs:
       - name: Run AI Service Tests
         run: PYTHONPATH=services/ai-service pytest services/ai-service/tests
 
+  voice-test:
+    name: Python Tests (Voice Service)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install pytest -r services/voice-service/requirements.txt
+      - run: PYTHONPATH=services/voice-service pytest services/voice-service/tests
+
   # ─── Security Scan ────────────────────────
   security:
     name: Security Scan

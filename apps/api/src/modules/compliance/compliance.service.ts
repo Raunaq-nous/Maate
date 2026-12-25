@@ -179,6 +179,7 @@ export class ComplianceService {
     await this.prisma.foodLog.deleteMany({ where: { userId } });
     await this.prisma.waterLog.deleteMany({ where: { userId } });
     await this.prisma.carePlan.deleteMany({ where: { userId } });
+    await this.prisma.voicePrint.deleteMany({ where: { userId } });
     await this.prisma.reminderLog.deleteMany({ where: { userId } });
     await this.prisma.notification.deleteMany({ where: { userId } });
     await this.prisma.doctorShare.deleteMany({ where: { userId } });
@@ -270,6 +271,7 @@ export class ComplianceService {
       foodLogs,
       waterLogs,
       dailyPlan,
+      voicePrint,
     ] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: userId },
@@ -350,6 +352,10 @@ export class ComplianceService {
       this.prisma.foodLog.findMany({ where: { userId }, orderBy: { loggedAt: 'desc' } }),
       this.prisma.waterLog.findMany({ where: { userId }, orderBy: { loggedAt: 'desc' } }),
       this.prisma.carePlan.findUnique({ where: { userId } }),
+      this.prisma.voicePrint.findUnique({
+        where: { userId },
+        select: { engine: true, createdAt: true },
+      }),
     ]);
 
     return {
@@ -380,6 +386,8 @@ export class ComplianceService {
         doctorShares,
       },
       consentHistory: consents,
+      // That a voice was made, and when. The numbers themselves stay sealed.
+      voicePrint,
     };
   }
 

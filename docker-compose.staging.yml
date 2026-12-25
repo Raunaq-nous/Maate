@@ -160,6 +160,33 @@ services:
         reservations:
           memory: 750M
 
+  # ─── Voice Microservice (own voice, on our own server) ───────────────────
+  # Off unless you start it with: docker compose --profile voice ...
+  # Needs a server with 8 GB of memory. Set VOICE_SERVICE_URL=http://voice-service:8000 as well.
+  voice-service:
+    profiles: ["voice"]
+    image: ${GHCR_REGISTRY_PREFIX:-ghcr.io/haus-nous/maate}-voice-service:${IMAGE_TAG:-latest}
+    build:
+      context: ./services/voice-service
+      dockerfile: Dockerfile
+    container_name: maate-staging-voice
+    restart: unless-stopped
+    environment:
+      - VOICE_ENGINE=light
+      - VOICE_THREADS=${VOICE_THREADS:-4}
+    networks:
+      - maate_staging_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request as u; u.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2500M
+
   # ─── NestJS Backend API ──────────────────────────────────────────────────
   api:
     image: ${GHCR_REGISTRY_PREFIX:-ghcr.io/haus-nous/maate}-api:${IMAGE_TAG:-latest}
@@ -179,6 +206,7 @@ services:
       - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY}
       - AI_SERVICE_URL=http://ai-service:8000
       - OCR_SERVICE_URL=http://ocr-service:8000
+      - VOICE_SERVICE_URL=${VOICE_SERVICE_URL:-}
       # Cloudflare R2 S3-Compatible Object Storage
       - S3_ENDPOINT=${R2_S3_ENDPOINT}
       - S3_REGION=auto

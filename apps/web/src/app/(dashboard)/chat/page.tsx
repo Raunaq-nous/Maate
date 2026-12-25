@@ -215,6 +215,7 @@ export default function AIChatInterface() {
   const handleSend = async (text = input) => {
     if (!text.trim() || !currentSessionId || isTyping) return;
 
+    if (aloud || spokenTo.current) voice.getReady();
     const userText = text;
     const userMsg: Message = {
       id: Date.now().toString(),
@@ -438,6 +439,7 @@ export default function AIChatInterface() {
                 aria-pressed={aloud}
                 onClick={() => {
                   if (aloud) voice.hush();
+                  else voice.getReady();
                   localStorage.setItem('maate-aloud', aloud ? '0' : '1');
                   setAloud(!aloud);
                 }}
@@ -445,6 +447,11 @@ export default function AIChatInterface() {
                 {aloud ? <Volume2 size={19} /> : <VolumeX size={19} />}
                 {aloud ? 'Reads answers aloud' : 'Read answers aloud'}
               </button>
+              {voice.own?.available && (
+                <Link href="/voice" className="link inline-flex min-h-[44px] items-center">
+                  {voice.own.hasVoice ? 'An AI copy of your voice reads to you' : 'Hear answers in your own voice'}
+                </Link>
+              )}
             </div>
             {!started && (
               <div className="mt-5 flex flex-wrap gap-2">

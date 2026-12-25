@@ -276,6 +276,7 @@ model User {
   foodLogs           FoodLog[]
   waterLogs          WaterLog[]
   carePlan           CarePlan?
+  voicePrint         VoicePrint?
   reminderLogs       ReminderLog[]      @relation("UserReminderLogs")
   escalationLogs     ReminderLog[]      @relation("EscalatedToUser")
   healthRecords      HealthRecord[]
@@ -913,6 +914,18 @@ model CarePlan {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("care_plans")
+}
+
+/// The numbers our voice service needs to speak like this person. Encrypted. The recording is never stored.
+model VoicePrint {
+  userId    String   @id @map("user_id") @db.Uuid
+  engine    String   @db.VarChar(20)
+  sealed    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("voice_prints")
 }
 
 model ReminderLog {

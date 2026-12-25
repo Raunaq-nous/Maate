@@ -10,6 +10,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChatModule } from './modules/chat/chat.module';
 import { DailyModule } from './modules/daily/daily.module';
+import { VoiceModule } from './modules/voice/voice.module';
 import { DocumentModule } from './modules/document/document.module';
 import { FamilyModule } from './modules/family/family.module';
 import { HealthModule } from './modules/health/health.module';
@@ -52,6 +53,7 @@ import { SecurityModule } from './common/security/security.module';
     ReminderModule,
     HealthModule,
     DailyModule,
+    VoiceModule,
     FamilyModule,
     ShareModule,
     ChatModule,

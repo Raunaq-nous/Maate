@@ -7,6 +7,7 @@ export enum ConsentPurpose {
   DATA_PROCESSING = 'DATA_PROCESSING',
   FAMILY_SHARING = 'FAMILY_SHARING',
   ANALYTICS = 'ANALYTICS',
+  VOICE_COPY = 'VOICE_COPY',
 }
 
 export class GrantConsentDto {
