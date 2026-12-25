@@ -111,11 +111,11 @@ export function useDay() {
 
   /** Tick or untick some of a medicine's times. */
   const markMedicine = useCallback(
-    (med: Medicine, times: string[], taken: boolean, quiet = false) =>
+    (med: Medicine, times: string[], taken: boolean, quiet = false, camera = false) =>
       send(
         'medicine',
         med.id,
-        markTimes(med, findLog(logs, med.id), times, taken),
+        markTimes(med, findLog(logs, med.id), times, taken, camera),
         quiet
           ? { title: '', description: '' }
           : {
@@ -190,10 +190,7 @@ export function useDay() {
   );
 
   const statusOf = useCallback((id: string) => findLog(logs, id)?.response ?? null, [logs]);
-  const takenTimes = useCallback(
-    (med: Medicine) => timesTaken(med, findLog(logs, med.id)),
-    [logs],
-  );
+  const takenTimes = useCallback((med: Medicine) => timesTaken(med, findLog(logs, med.id)), [logs]);
 
   return {
     meds,

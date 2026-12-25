@@ -40,6 +40,8 @@ export interface Dose {
   med: Medicine;
   time: string;
   taken: boolean;
+  /** The camera saw the right pack */
+  checked: boolean;
   snoozed: boolean;
   /** Its time had passed before the medicine was added, so nobody missed it. */
   before: boolean;
@@ -55,6 +57,7 @@ export interface Box {
 /** Minutes of grace before an unopened box counts as late. */
 export const GRACE_MINUTES = 30;
 const NOTE = /Times taken: ([\d:, ]+)/;
+const CAMERA = /Pack checked with the camera: ([\d:, ]+)/;
 
 const minutes = (time: string) => {
   const [h, m] = time.split(':').map(Number);
@@ -86,20 +89,34 @@ export function timesTaken(med: Medicine, log?: ReminderLog | null): string[] {
   return log.response === 'TAKEN' ? [...times] : [];
 }
 
+/** The times at which the camera saw the right pack before the dose was marked. */
+export function timesChecked(log?: ReminderLog | null): string[] {
+  if (log?.response !== 'TAKEN') return [];
+  return (log.notes?.match(CAMERA)?.[1] ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
 /** What to send to the API when some of a medicine's times are ticked or unticked. */
 export function markTimes(
   med: Medicine,
   log: ReminderLog | null | undefined,
   times: string[],
   taken: boolean,
+  camera = false,
 ): { response: 'TAKEN' | 'SKIPPED'; notes?: string } {
   const all = med.timesOfDay ?? [];
   const before = timesTaken(med, log);
   const after = all.filter((t) => (times.includes(t) ? taken : before.includes(t)));
   if (!after.length && all.length) return { response: 'SKIPPED', notes: '' };
-  return all.length > 1
-    ? { response: 'TAKEN', notes: `Times taken: ${after.join(', ')}` }
-    : { response: 'TAKEN' };
+  const kept = timesChecked(log).filter((t) => before.includes(t));
+  const checked = after.filter((t) => kept.includes(t) || (camera && times.includes(t)));
+  const notes = [
+    all.length > 1 && `Times taken: ${after.join(', ')}`,
+    checked.length && `Pack checked with the camera: ${checked.join(', ')}`,
+  ].filter(Boolean);
+  return { response: 'TAKEN', ...(notes.length && { notes: notes.join('. ') }) };
 }
 
 export function findLog(logs: ReminderLog[], reminderId: string) {
@@ -122,6 +139,7 @@ export function todaysBoxes(meds: Medicine[], logs: ReminderLog[], now: Date): B
         med,
         time,
         taken: done.includes(time),
+        checked: timesChecked(log).includes(time),
         snoozed: until > now.getTime(),
         before: startedAfter(med, time, now),
       });
@@ -134,8 +152,7 @@ export function todaysBoxes(meds: Medicine[], logs: ReminderLog[], now: Date): B
     box.time = box.doses[0]!.time;
     const open = box.doses.filter((d) => !d.taken);
     if (!open.length) box.state = 'taken';
-    else
-      box.state = open.some((d) => isLate(d, clock)) ? 'late' : 'later';
+    else box.state = open.some((d) => isLate(d, clock)) ? 'late' : 'later';
   }
   return boxes;
 }

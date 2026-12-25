@@ -11,6 +11,9 @@ build/
 out/
 *.tsbuildinfo
 
+# Copied from npm packages at build time
+apps/web/public/vision/lib/
+
 # Turborepo
 .turbo/
 

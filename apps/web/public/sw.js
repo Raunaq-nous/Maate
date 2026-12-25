@@ -3,7 +3,7 @@
 // Offline resilience & background sync
 // ============================================
 
-const CACHE_NAME = 'maate-cache-v2';
+const CACHE_NAME = 'maate-cache-v3';
 const OFFLINE_URL = '/offline.html';
 
 const ASSETS_TO_CACHE = [
@@ -51,7 +51,8 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((response) => {
       return response || fetch(event.request).then((fetchResponse) => {
         // Cache static assets dynamically
-        if (event.request.url.includes('/_next/static') || event.request.url.includes('/icons/')) {
+        const url = event.request.url;
+        if (fetchResponse.ok && ['/_next/static', '/icons/', '/vision/'].some((part) => url.includes(part))) {
           const responseToCache = fetchResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);

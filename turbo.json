@@ -6,7 +6,13 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".next/**", "!.next/cache/**", "src/generated/**"],
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**",
+        "public/vision/lib/**",
+        "src/generated/**"
+      ],
       "env": ["DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY"]
     },
     "dev": {

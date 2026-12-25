@@ -338,6 +338,7 @@ const pill = (id: string, time: string, taken = false) => ({
   taken,
   snoozed: false,
   before: false,
+  checked: false,
 });
 /** Used only where the table is a picture: sign in, sign up. */
 const DEMO: Box[] = [

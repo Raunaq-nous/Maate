@@ -40,6 +40,14 @@ export default function PrivacyPage() {
         itself is not kept. We also log sign-ins and who opened your records.
       </p>
 
+      <h2 className="h2">The camera</h2>
+      <p>
+        When you check a medicine, your phone reads the pack and watches for your hand by itself. No
+        picture or video is saved or sent to us or anyone else. The camera starts when you tap the
+        button and stops when you leave the page. If you then mark the dose, we keep a line that
+        says the pack was checked, and when.
+      </p>
+
       <h2 className="h2">Why</h2>
       <p>
         To show you your own records, remind you, and answer you. We do not sell your data or show
@@ -64,9 +72,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2 className="h2">Papers of someone else</h2>
-      <p>
-        Ask them before you add their papers. For a child, a parent or guardian has to agree.
-      </p>
+      <p>Ask them before you add their papers. For a child, a parent or guardian has to agree.</p>
 
       <h2 className="h2">What you can do</h2>
       <ul className="rows">

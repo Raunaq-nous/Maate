@@ -4,6 +4,7 @@ import {
   Medicine,
   ReminderLog,
   runsOn,
+  timesChecked,
   timesTaken,
   todaysBoxes,
   weekGrid,
@@ -76,6 +77,19 @@ describe('a medicine taken several times a day', () => {
 
   it('counts a plain "taken" from another device as all of it', () => {
     expect(timesTaken(m, log('m'))).toEqual(['08:00', '14:00', '20:00']);
+  });
+
+  it('remembers which pack the camera checked, for that time only', () => {
+    const one = markTimes(m, null, ['08:00'], true, true);
+    expect(one.notes).toBe('Times taken: 08:00. Pack checked with the camera: 08:00');
+    const two = markTimes(m, log('m', one), ['14:00'], true);
+    expect(timesTaken(m, log('m', two))).toEqual(['08:00', '14:00']);
+    expect(timesChecked(log('m', two))).toEqual(['08:00']);
+    const back = markTimes(m, log('m', two), ['08:00'], false);
+    expect(timesChecked(log('m', back))).toEqual([]);
+    const single = med('s', ['08:00']);
+    const s = log('s', markTimes(single, null, ['08:00'], true, true));
+    expect([timesTaken(single, s), timesChecked(s)]).toEqual([['08:00'], ['08:00']]);
   });
 
   it('keeps earlier times when the next one is snoozed or missed', () => {
