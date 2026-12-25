@@ -10,6 +10,8 @@ import { PrismaService } from '../../common/database/database.module';
 import { NotificationModule } from '../notification/notification.module';
 import { DailyService } from '../daily/daily.service';
 import { NotificationService } from '../notification/notification.service';
+import { timesTaken } from './doses';
+import { MissedDoseService, OpenDoseJob } from './missed-dose.service';
 import { ReminderType } from '@maate/database';
 
 @Processor('reminders')
@@ -20,7 +22,13 @@ export class ReminderProcessor {
     private readonly prisma: PrismaService,
     private readonly notificationService: NotificationService,
     private readonly daily: DailyService,
+    private readonly missed: MissedDoseService,
   ) {}
+
+  @Process('open-dose')
+  handleOpenDose(job: Job<OpenDoseJob>) {
+    return this.missed.check(job.data);
+  }
 
   @Process('send-notification')
   async handleReminder(job: Job<any>) {
@@ -43,15 +51,31 @@ export class ReminderProcessor {
       }
 
       // 1. Create a log entry in PENDING state
-      const log = await this.prisma.reminderLog.create({
-        data: {
-          userId,
-          reminderId,
-          reminderType: type as ReminderType,
-          scheduledAt: new Date(),
-          deliveredAt: new Date(),
-        },
-      });
+      // A medicine has one log for the whole day. A second one would hide the doses already taken.
+      const today =
+        type === ReminderType.MEDICINE
+          ? await this.prisma.reminderLog.findFirst({
+              where: { userId, reminderId, reminderType: type, scheduledAt: { gte: await this.daily.dayStart(userId) } },
+              orderBy: { respondedAt: { sort: 'desc', nulls: 'last' } },
+            })
+          : null;
+      if (job.data.time) {
+        const med = await this.prisma.medicineReminder.findUnique({ where: { id: reminderId } });
+        // Stopped since it was planned, or taken early
+        if (!med?.isActive || med.deletedAt || (today && timesTaken(med, [today]).includes(job.data.time)))
+          return { skipped: true };
+      }
+      const log =
+        today ??
+        (await this.prisma.reminderLog.create({
+          data: {
+            userId,
+            reminderId,
+            reminderType: type as ReminderType,
+            scheduledAt: new Date(),
+            deliveredAt: new Date(),
+          },
+        }));
 
       // 2. Send Push Notification via NotificationService
       // This will handle FCM/APNS and internal Notification table logging
@@ -62,6 +86,7 @@ export class ReminderProcessor {
           type,
           reminderId,
           logId: log.id,
+          patientId: userId,
           click_action: 'REMINDER_OPEN',
         },
       });

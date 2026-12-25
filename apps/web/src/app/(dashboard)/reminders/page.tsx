@@ -9,6 +9,7 @@ import { AddReminder } from '@/components/kitchen/add-reminder';
 import { DoseList } from '@/components/kitchen/dose-list';
 import { Empty, Page, Section } from '@/components/kitchen/kit';
 import { PhoneReminders } from '@/components/kitchen/phone-reminders';
+import { MyWatchers } from '@/components/kitchen/watchers';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDay } from '@/hooks/use-day';
@@ -247,6 +248,10 @@ export default function RemindersPage() {
         <div>
           <Section title="Reminders on this phone" id="alerts">
             <PhoneReminders />
+          </Section>
+
+          <Section title="Tell somebody if I miss one" id="watchers">
+            <MyWatchers />
           </Section>
 
           <Section title="Sync with Calendar">

@@ -9,6 +9,7 @@ import {
   Post,
   Body,
   Param,
+  ParseUUIDPipe,
   Delete,
   Req,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import type { Request } from 'express';
 import { OwnAccount, CurrentUser } from '../../common/auth/jwt-auth.guard';
 
 import { FamilyService } from './family.service';
+import { WatchersService } from './watchers.service';
 
 class CreateMemberDto {
   @IsString()
@@ -54,12 +56,45 @@ class ShareAccessDto {
   level!: AccessLevel;
 }
 
+class AskWatcherDto {
+  @IsEmail()
+  email!: string;
+}
+
 @OwnAccount()
 @ApiTags('family')
 @ApiBearerAuth()
 @Controller({ path: 'family', version: '1' })
 export class FamilyController {
-  constructor(private readonly familyService: FamilyService) {}
+  constructor(
+    private readonly familyService: FamilyService,
+    private readonly watchers: WatchersService,
+  ) {}
+
+  @Get('watchers')
+  @ApiOperation({ summary: 'Who is told about a missed dose, and whose doses you look out for' })
+  async listWatchers(@CurrentUser('sub') userId: string) {
+    return { data: await this.watchers.list(userId) };
+  }
+
+  @Post('watchers')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'Ask somebody to look out for your doses' })
+  async askWatcher(@CurrentUser('sub') userId: string, @Body() dto: AskWatcherDto) {
+    return { data: await this.watchers.ask(userId, dto.email) };
+  }
+
+  @Post('watchers/:id/accept')
+  @ApiOperation({ summary: 'Say yes to looking out for somebody' })
+  async acceptWatching(@CurrentUser('sub') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return { data: await this.watchers.accept(userId, id) };
+  }
+
+  @Delete('watchers/:id')
+  @ApiOperation({ summary: 'Stop it, from either side' })
+  async stopWatching(@CurrentUser('sub') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return { data: await this.watchers.stop(userId, id) };
+  }
 
   @Post('members')
   @Throttle({ default: { limit: 10, ttl: 60000 } })

@@ -17,6 +17,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/auth/jwt-auth.guard';
 import { PrismaService } from '../../common/database/database.module';
+import { DailyService } from '../daily/daily.service';
 import { TimelineService } from '../timeline/timeline.service';
 import {
   ReminderResponse,
@@ -223,15 +224,14 @@ export class ReminderController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly timelineService: TimelineService,
+    private readonly daily: DailyService,
   ) {}
 
   @Get('active')
   @ApiOperation({ summary: 'Get all active reminders for the user' })
   async getActiveReminders(@CurrentUser('sub') userId: string) {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
+    const startOfToday = await this.daily.dayStart(userId);
+    const endOfToday = new Date(startOfToday.getTime() + 86_399_999);
 
     const [meds, water, meals, logs] = await Promise.all([
       this.prisma.medicineReminder.findMany({
@@ -247,6 +247,7 @@ export class ReminderController {
             lte: endOfToday,
           },
         },
+        orderBy: { respondedAt: { sort: 'desc', nulls: 'last' } },
       }),
     ]);
     return { data: { meds, water, meals, logs } };
@@ -265,10 +266,8 @@ export class ReminderController {
     const reminderType = type.toUpperCase() as ReminderType;
 
     // Create or update log for today
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
+    const startOfToday = await this.daily.dayStart(userId);
+    const endOfToday = new Date(startOfToday.getTime() + 86_399_999);
 
     const existingLog = await this.prisma.reminderLog.findFirst({
       where: {
@@ -280,6 +279,7 @@ export class ReminderController {
           lte: endOfToday,
         },
       },
+      orderBy: { respondedAt: { sort: 'desc', nulls: 'last' } },
     });
 
     let logId: string;
@@ -395,7 +395,7 @@ export class ReminderController {
         timesOfDay: dto.timesOfDay,
         daysOfWeek: dto.daysOfWeek || [1, 2, 3, 4, 5, 6, 7],
         mealRelation: dto.mealRelation || 'ANY',
-        startDate: new Date(),
+        startDate: await this.daily.noon(userId),
         instructions: dto.instructions,
       },
     });
@@ -448,7 +448,7 @@ export class ReminderController {
         }),
         ...(dto.stockUnits !== undefined && {
           stockUnits: dto.stockUnits,
-          stockCountedOn: new Date(),
+          stockCountedOn: await this.daily.noon(userId),
         }),
         ...(dto.unitsPerDose !== undefined && { unitsPerDose: dto.unitsPerDose }),
         ...(dto.expiresOn !== undefined && {

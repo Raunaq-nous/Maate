@@ -229,6 +229,7 @@ describe('Phase 11 Compliance & Security End-to-End Suite', () => {
       foodLog: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       waterLog: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       carePlan: { findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      doseWatcher: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       voicePrint: { findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       waterReminder: {
         findUnique: jest.fn().mockResolvedValue(null),

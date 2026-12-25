@@ -270,6 +270,8 @@ model User {
   prescriptions      Prescription[]     @relation("UserPrescriptions")
   prescribedBy       Prescription[]     @relation("PrescribedByDoctor")
   medicineReminders  MedicineReminder[] @relation("UserMedicineReminders")
+  doseWatchers       DoseWatcher[]      @relation("WatchedDoses")
+  watchesDosesOf     DoseWatcher[]      @relation("DoseWatcher")
   createdReminders   MedicineReminder[] @relation("CreatedByUser")
   waterReminder      WaterReminder?
   mealReminders      MealReminder[]
@@ -1225,6 +1227,22 @@ model FamilyMember {
   permissions AccessPermission[]
 
   @@map("family_members")
+}
+
+/// Somebody who is told when this person has not marked a dose
+model DoseWatcher {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  watcherId  String    @map("watcher_id") @db.Uuid
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User @relation("WatchedDoses", fields: [userId], references: [id], onDelete: Cascade)
+  watcher User @relation("DoseWatcher", fields: [watcherId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, watcherId])
+  @@index([watcherId])
+  @@map("dose_watchers")
 }
 
 model AccessPermission {

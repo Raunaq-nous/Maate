@@ -35,13 +35,18 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const nav: { name: string; href: string; icon: LucideIcon; also: string }[] = [
   { name: 'Today', href: '/dashboard', icon: Sun, also: 'Four boxes, one day' },
   { name: 'The week', href: '/reminders', icon: CalendarDays, also: 'Medicines, meals and water' },
   { name: 'Papers', href: '/records', icon: FileText, also: 'Reports and prescriptions' },
-  { name: 'Ask', href: '/chat', icon: MessageCircle, also: 'Tell it what you ate, or ask about the papers' },
+  {
+    name: 'Ask',
+    href: '/chat',
+    icon: MessageCircle,
+    also: 'Tell it what you ate, or ask about the papers',
+  },
   { name: 'Daily', href: '/daily', icon: Utensils, also: 'Food, sugar, water and what to order' },
   { name: 'The story', href: '/timeline', icon: BookOpen, also: 'Everything, in order' },
   { name: 'Family', href: '/family', icon: Users, also: 'People you look after' },
@@ -60,6 +65,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const router = useRouter();
   const { logout } = useAuthStore();
   const [more, setMore] = useState(false);
+  // A notification about somebody you look after opens their list, not yours
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('for');
+    if (!id) return;
+    const store = useAuthStore.getState();
+    store.fetchProfiles().then(() => {
+      if (useAuthStore.getState().profiles.some((p) => p.id === id)) store.setSelectedProfileId(id);
+    });
+  }, [pathname]);
   const scene = pathname === '/dashboard';
   const here = (href: string) =>
     pathname === href || (href === '/records' && pathname.startsWith('/reports'))

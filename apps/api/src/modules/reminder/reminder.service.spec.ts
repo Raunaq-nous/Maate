@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ReminderSchedulerService } from './reminder-scheduler.service';
 import { ReminderController } from './reminder.controller';
 import { PrismaService } from '../../common/database/database.module';
+import { DailyService } from '../daily/daily.service';
 import { TimelineService } from '../timeline/timeline.service';
 import { ReminderResponse, ReminderType } from '@maate/database';
 
@@ -57,6 +58,7 @@ describe('ReminderService & Scheduler (DaysOfWeek, Timezones & Adherence)', () =
         { provide: PrismaService, useValue: prisma },
         { provide: 'BullQueue_reminders', useValue: queue },
         { provide: TimelineService, useValue: timelineService },
+        { provide: DailyService, useValue: { dayStart: jest.fn().mockResolvedValue(new Date()), noon: jest.fn().mockResolvedValue(new Date()) } },
       ],
     }).compile();
 

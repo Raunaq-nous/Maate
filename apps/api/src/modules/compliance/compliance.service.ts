@@ -189,6 +189,7 @@ export class ComplianceService {
     await this.prisma.waterLog.deleteMany({ where: { userId } });
     await this.prisma.carePlan.deleteMany({ where: { userId } });
     await this.prisma.voicePrint.deleteMany({ where: { userId } });
+    await this.prisma.doseWatcher.deleteMany({ where: { OR: [{ userId }, { watcherId: userId }] } });
     await this.prisma.reminderLog.deleteMany({ where: { userId } });
     await this.prisma.notification.deleteMany({ where: { userId } });
     await this.prisma.doctorShare.deleteMany({ where: { userId } });

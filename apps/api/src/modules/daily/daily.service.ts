@@ -5,13 +5,17 @@
 
 import { Injectable } from '@nestjs/common';
 import { HealthStatus, Severity, TimelineEventType, VitalType } from '@maate/database';
-import { format } from 'date-fns';
+import { format, getISODay } from 'date-fns';
 import { fromZonedTime, toZonedTime } from 'date-fns-tz';
 
 import { PrismaService } from '../../common/database/database.module';
 import { TimelineService } from '../timeline/timeline.service';
 
+import { AnalyticsService } from '../health/analytics.service';
+import { minutesOf, runsOn, snoozedUntil, timesTaken } from '../reminder/doses';
+
 import { Command, Read, SugarWhen } from './commands';
+import { Dose, labAnswer, Lab, Line, whatNow } from './companion';
 import type { FoodItem } from './food';
 import { REFILL_DAYS, supply } from './supply';
 
@@ -33,7 +37,18 @@ export class DailyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly timeline: TimelineService,
+    private readonly records?: AnalyticsService,
   ) {}
+
+  /** Noon of the person's own day. Stored as a date, it stays that day also just after midnight. */
+  async noon(userId: string): Promise<Date> {
+    return new Date((await this.dayStart(userId)).getTime() + 43_200_000);
+  }
+
+  /** Midnight on the person's own clock */
+  async dayStart(userId: string): Promise<Date> {
+    return (await this.clock(userId)).start;
+  }
 
   private async clock(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -113,9 +128,72 @@ export class DailyService {
     };
   }
 
+  /** Every dose of today, in order */
+  async doses(userId: string): Promise<Dose[]> {
+    const { local, date, start } = await this.clock(userId);
+    const [meds, logs] = await Promise.all([
+      this.prisma.medicineReminder.findMany({ where: { userId, isActive: true, deletedAt: null } }),
+      this.prisma.reminderLog.findMany({
+        where: { userId, reminderType: 'MEDICINE', scheduledAt: { gte: start } },
+      }),
+    ]);
+    return meds
+      .filter((m) => runsOn(m, getISODay(local), date))
+      .flatMap((m) => {
+        const taken = timesTaken(m, logs);
+        const snoozed = snoozedUntil(m, logs) > Date.now();
+        // A time that had passed when the medicine was added is not a dose anybody missed
+        const added = m.createdAt.getTime() - start.getTime();
+        return m.timesOfDay
+          .filter((t) => taken.includes(t) || added < minutesOf(t) * 60_000)
+          .map((time) => ({ name: m.medicineName, time, taken: taken.includes(time), snoozed }));
+      })
+      .sort((a, b) => a.time.localeCompare(b.time));
+  }
+
+  /** What matters right now, from everything we know about this person */
+  async now(userId: string): Promise<Line[]> {
+    const [{ local }, t, doses, goal, labs] = await Promise.all([
+      this.clock(userId),
+      this.today(userId),
+      this.doses(userId),
+      this.prisma.waterReminder.findUnique({ where: { userId } }),
+      this.labs(userId),
+    ]);
+    const clock = local.getHours() * 60 + local.getMinutes();
+    const from = minutesOf(goal?.activeStart ?? '07:00');
+    const to = minutesOf(goal?.activeEnd ?? '21:00');
+    const part = Math.min(1, Math.max(0, (clock - from) / Math.max(1, to - from)));
+    return whatNow({
+      clock,
+      doses,
+      hasMedicines: t.supply.length > 0,
+      tracks: t.plan.tracks,
+      kcal: t.food.kcal,
+      target: t.food.target,
+      meals: t.food.items.length,
+      dietNotes: t.plan.dietNotes,
+      water: { ml: t.water.ml, goalMl: t.water.goalMl, dueMl: part * t.water.goalMl },
+      sugar: t.sugar.filter((s) => s.today),
+      order: t.supply.filter((s) => s.order),
+      labs: latest(labs),
+    });
+  }
+
+  private async labs(userId: string): Promise<Lab[]> {
+    return (await this.records?.labReadings(userId, undefined, new Date())) ?? [];
+  }
+
+  /** For the AI: the newest value of each test */
+  async labsInWords(userId: string): Promise<string[]> {
+    return latest(await this.labs(userId))
+      .slice(0, 30)
+      .map((l) => `${l.name} ${l.value} ${l.unit} (${l.date}${l.isAbnormal ? ', outside the usual range' : ''})`);
+  }
+
   /** One line for the AI, so "what can I have for dinner" knows about lunch. */
   async inWords(userId: string): Promise<string> {
-    const t = await this.today(userId);
+    const [t, doses] = await Promise.all([this.today(userId), this.doses(userId)]);
     const sugar = t.sugar.filter((s) => s.today).map((s) => `${s.value} mg/dL${s.when ? ` (${s.when})` : ''}`);
     return [
       t.food.items.length
@@ -124,6 +202,9 @@ export class DailyService {
       t.food.target ? `daily calories ${t.food.target}` : '',
       `water ${t.water.ml} of ${t.water.goalMl} ml`,
       sugar.length ? `sugar ${sugar.join(', ')}` : 'no sugar reading',
+      doses.length
+        ? `medicines today: ${doses.map((d) => `${d.name} ${d.time} ${d.taken ? 'taken' : 'not marked as taken'}`).join(', ')}`
+        : '',
       t.plan.dietNotes ? `diet notes: ${t.plan.dietNotes}` : 'no diet notes',
     ]
       .filter(Boolean)
@@ -281,10 +362,10 @@ export class DailyService {
       }
       case 'food': {
         const saved = await this.addFood(userId, c.items);
-        const { food } = await this.today(userId);
+        const { food, plan } = await this.today(userId);
         const list = c.items.map((i) => `${i.quantity} ${i.unit} ${i.name}, ${i.estimated ? 'about ' : ''}${i.kcal} kcal`);
         return {
-          say: `Saved: ${list.join('; ')}. ${food.kcal}${food.target ? ` of ${food.target}` : ''} kcal today.`,
+          say: `Saved: ${list.join('; ')}. ${food.kcal}${food.target ? ` of ${food.target}` : ''} kcal today.${plan.dietNotes ? `\nYour diet plan says: ${plan.dietNotes.slice(0, 200)}` : ''}`,
           undo: { kind: 'food', ids: saved.map((f) => f.id) },
         };
       }
@@ -293,10 +374,16 @@ export class DailyService {
       case 'order':
         return this.order(userId, c.text);
       case 'today': {
-        const t = await this.today(userId);
+        const [t, doses] = await Promise.all([this.today(userId), this.doses(userId)]);
         const sugar = t.sugar.filter((s) => s.today);
+        const open = doses.filter((d) => !d.taken);
         return {
           say: [
+            ...(doses.length
+              ? [
+                  `Medicines: ${doses.length - open.length} of ${doses.length} taken.${open.length ? ` Open: ${open.map((d) => `${d.name} ${d.time}`).join(', ')}.` : ''}`,
+                ]
+              : []),
             `Food: about ${t.food.kcal}${t.food.target ? ` of ${t.food.target}` : ''} kcal.`,
             `Water: ${t.water.ml} of ${t.water.goalMl} ml.`,
             sugar.length
@@ -304,6 +391,43 @@ export class DailyService {
               : 'Sugar: nothing written down today.',
           ].join('\n'),
         };
+      }
+      case 'next': {
+        const lines = await this.now(userId);
+        return { say: lines.length ? lines.map((l) => l.text).join('\n') : 'Everything is done for now.' };
+      }
+      case 'medicines': {
+        const [doses, { supply: meds }] = await Promise.all([this.doses(userId), this.today(userId)]);
+        if (!meds.length) return { say: 'There are no medicines in your list yet. Add them under The week, or add a prescription.' };
+        const today = new Set(doses.map((d) => d.name));
+        return {
+          say: [
+            ...doses.map((d) => `${d.time} ${d.name}: ${d.taken ? 'taken' : 'open'}.`),
+            ...meds.filter((m) => !today.has(m.name)).map((m) => `${m.name}: nothing due today.`),
+          ].join('\n'),
+        };
+      }
+      case 'plan': {
+        const { plan, food } = await this.today(userId);
+        if (!plan.dietNotes && !food.target)
+          return { say: 'There is no diet plan yet. Add what your doctor or dietitian told you.', links: [{ title: 'Add the plan', url: '/daily' }] };
+        return {
+          say: [
+            plan.dietNotes && `Your diet plan: ${plan.dietNotes}`,
+            food.target && `Calories: ${food.target} a day${food.source === 'ESTIMATE' ? ', worked out from your age, height and weight' : ''}. ${food.kcal} so far today.`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        };
+      }
+      case 'camera':
+        return {
+          say: 'Show me the strip. I read it and compare it with your list.',
+          links: [{ title: 'Start the camera', url: '/check' }],
+        };
+      case 'lab': {
+        const say = labAnswer(c.name, await this.labs(userId));
+        return say ? { say, links: [{ title: 'See the papers', url: '/records' }] } : null;
       }
       case 'not_today':
         return { say: 'I can only write things down for today, so I did not save that.' };
@@ -418,6 +542,9 @@ export class DailyService {
     return { say: 'Taken back. It is no longer saved.' };
   }
 }
+
+/** Oldest first in, so the last one of a name is the newest */
+const latest = (labs: Lab[]) => [...new Map(labs.map((l) => [l.name.toLowerCase(), l])).values()];
 
 export function pharmacies(name: string) {
   const q = encodeURIComponent(name);

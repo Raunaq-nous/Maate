@@ -1,5 +1,15 @@
 import { Medicine, todaysBoxes } from './boxes';
-import { expiryIn, judge, listedStrengths, Reading, readPack, strengthsIn, words } from './pack';
+import {
+  expiryIn,
+  goesOn,
+  judge,
+  listedStrengths,
+  nextDue,
+  Reading,
+  readPack,
+  strengthsIn,
+  words,
+} from './pack';
 
 const at = (h: number, m = 0) => new Date(2026, 5, 10, h, m);
 const med = (medicineName: string, extra: Partial<Medicine> = {}): Medicine => ({
@@ -42,6 +52,10 @@ describe('the pack in front of the camera', () => {
     expect(check('Metformin 500 mg Glimepiride 1 mg Tablets IP', [metformin]).kind).toBe('extra');
     expect(check('TELMA H Tablets Telmisartan', [med('Telma')]).kind).toBe('variant');
     expect(check('Metformin SR 500 mg tablets', [metformin]).kind).toBe('variant');
+    expect(check('GLYCIPHAGE M Metformin 500 mg', [metformin]).kind).toBe('variant');
+    // A torn word is no second medicine
+    for (const torn of ['m ydrochloride', 'h m ydrochloride', 'Hydrochlori m B.No.'])
+      expect(check(`Metformin ${torn} Tablets IP 500 mg`, [metformin]).kind).toBe('right');
     expect(check('Metformin XR 500 mg tablets', [med('Metformin SR 500')]).kind).toBe('right');
   });
 
@@ -61,6 +75,17 @@ describe('the pack in front of the camera', () => {
     expect(v.kind).toBe('unknown');
     expect(words(v)!.ok).toBe(false);
     expect(check('GA YOP wo', [metformin]).kind).toBe('reading');
+    // What a slanted picture of the right pack really gave
+    const scraps =
+      'LYCipy,:10 etformip,:20 Hydro:72 Chlorige:71 Tablets:88 coateq:63 ablet:44 tains:32 etfor,:43 IPHAG:84 Oride:86';
+    const seen = scraps.split(' ').map((x) => {
+      const [text, c] = x.split(':');
+      return { text: text!, confidence: Number(c) };
+    });
+    expect(readPack(seen, [metformin]).clear).toBe(false);
+    // Also when most of it was sharp but the name was not
+    const almost = [...print('Hydrochloride Tablets Each film coated'), ...print('etformip', 40)];
+    expect(readPack(almost, [metformin]).clear).toBe(false);
     const faint = readPack(print(MET, 30), [metformin]);
     expect(faint.meds).toEqual([]);
   });
@@ -98,5 +123,28 @@ describe('small print', () => {
     expect(listedStrengths(med('Dolo 650'))).toEqual([650]);
     expect(listedStrengths(med('Telma', { dosage: '40 mg' }))).toEqual([40]);
     expect(listedStrengths(med('Telma', { dosage: '1 tablet' }))).toEqual([]);
+  });
+});
+
+describe('going on by itself', () => {
+  it('needs a full match at the right time', () => {
+    expect(goesOn(check(MET, [metformin]))).toBe(true);
+    expect(goesOn(check(MET, [metformin], at(11)))).toBe(false);
+    expect(goesOn(check(MET, [med('Metformin')]))).toBe(false);
+    expect(goesOn(check(MET.replace('08/2028', '05/2026'), [metformin]))).toBe(false);
+  });
+
+  it('asks for the next dose that is due, and not for the evening one', () => {
+    const meds = [med('A 5 mg'), med('B 5 mg', { timesOfDay: ['08:30', '20:00'] })];
+    const taken = (id: string, notes?: string): any => ({
+      reminderId: id,
+      response: 'TAKEN',
+      notes,
+      scheduledAt: at(8).toISOString(),
+    });
+    const due = (logs: any[]) => nextDue(todaysBoxes(meds, logs, at(8, 5)), at(8, 5))?.med.id;
+    expect(due([])).toBe('A 5 mg');
+    expect(due([taken('A 5 mg')])).toBe('B 5 mg');
+    expect(due([taken('A 5 mg'), taken('B 5 mg', 'Times taken: 08:30')])).toBeUndefined();
   });
 });

@@ -17,6 +17,11 @@ export type Command =
   | { kind: 'took'; text: string }
   | { kind: 'order'; text: string }
   | { kind: 'today' }
+  | { kind: 'next' }
+  | { kind: 'medicines' }
+  | { kind: 'plan' }
+  | { kind: 'camera' }
+  | { kind: 'lab'; name: string }
   | { kind: 'undo' }
   | { kind: 'not_today' };
 
@@ -47,6 +52,20 @@ export function readMessage(message: string, glassMl = 250): Read | null {
 
   if (/^(undo|undo that|delete that|remove that|that is wrong|that's wrong|galat)[.!]?$/.test(text))
     return { commands: [{ kind: 'undo' }], left: [] };
+
+  // Questions the records can answer by themselves
+  const bare = text.replace(/[?.!]+$/, '').replace(/^(?:please |maate |hey |ok )+/, '');
+  if (/^(what(?:'s| is| do i do| should i do)? (?:next|now)|what (?:should|do) i (?:have to )?do (?:now|next)|(?:any|is there) ?(?:thing)? (?:left|pending)(?: today)?|guide me|help me with my day)$/.test(bare))
+    return { commands: [{ kind: 'next' }], left: [] };
+  if (/^(?:show |tell |list |give )?(?:me )?(?:what are |which are |what |which )?(?:all )?(?:my )?(?:medicines?|medications?|tablets|pills|doses)(?: do i (?:take|have)| am i (?:on|taking))?(?: list)?(?: today| now)?$/.test(bare) && /\b(what|which|my|show|list|tell)\b/.test(bare))
+    return { commands: [{ kind: 'medicines' }], left: [] };
+  if (/^(?:show |tell |what is |what's |give )?(?:me )?my (?:diet|food|meal|care|calorie) (?:plan|chart|target|limit)$/.test(bare))
+    return { commands: [{ kind: 'plan' }], left: [] };
+  if (/^(?:open |start |use )(?:the )?camera$|^(?:can you )?(?:check|scan|verify)(?: if)? (?:this|my|the)(?: is(?: the)? right)? (?:medicines?|tablets?|pills?|strips?|pack)$|^is this (?:the )?(?:right|correct) (?:medicine|tablet|pill|strip|one)$/.test(bare))
+    return { commands: [{ kind: 'camera' }], left: [] };
+  const lab = bare.match(/^(?:what is|what's|what was|show(?: me)?|tell me|how much is) (?:my |the )?(?:last |latest |newest )?([a-z0-9][a-z0-9 ()/-]{1,40}?)(?: level| result| value| reading| report)?$/)?.[1];
+  // Whether the papers have it is looked up later. If not, it is a question for the assistant.
+  if (lab && !/\b(today|so far|left|sugar|water|eaten|drunk)\b/.test(bare)) return { commands: [{ kind: 'lab', name: lab }], left: [] };
 
   // "please log 2 rotis" is a request, not a question
   const asked = text.match(/^(?:please |can you |could you |maate )*(?:log|add|save|note|record|write)(?: down)?(?: that)? /);

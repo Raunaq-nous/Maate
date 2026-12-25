@@ -40,7 +40,7 @@ export function DoseList({ day, manage }: { day: Day; manage?: boolean }) {
       )}
       <ul className="rows">
         {rows.map(({ box, ...dose }) => {
-          const { med, time, taken, snoozed, checked } = dose;
+          const { med, time, taken, snoozed, checked, seen } = dose;
           const late = isLate(dose, clock);
           return (
             <li key={med.id + time} className="row flex-wrap sm:flex-nowrap">
@@ -62,7 +62,9 @@ export function DoseList({ day, manage }: { day: Day; manage?: boolean }) {
                 </span>
               </span>
               {late && <span className="tag bad">Missed</span>}
-              {taken && checked && <span className="tag good">Pack checked</span>}
+              {taken && checked && (
+                <span className="tag good">{seen ? 'Pack and hand seen' : 'Pack checked'}</span>
+              )}
               {snoozed && !taken && <span className="tag">Snoozed</span>}
               <span className="flex flex-none gap-1.5">
                 {!taken && !snoozed && (

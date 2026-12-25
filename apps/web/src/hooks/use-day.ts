@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import apiClient from '@/lib/api';
 import {
   Box,
+  Camera,
   findLog,
   markTimes,
   Medicine,
@@ -111,7 +112,7 @@ export function useDay() {
 
   /** Tick or untick some of a medicine's times. */
   const markMedicine = useCallback(
-    (med: Medicine, times: string[], taken: boolean, quiet = false, camera = false) =>
+    (med: Medicine, times: string[], taken: boolean, quiet = false, camera?: Camera) =>
       send(
         'medicine',
         med.id,

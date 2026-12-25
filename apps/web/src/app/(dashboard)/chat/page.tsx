@@ -6,12 +6,13 @@
 'use client';
 
 import { FinePrint, Page } from '@/components/kitchen/kit';
+import { RightNow } from '@/components/kitchen/right-now';
 import { Button } from '@/components/ui/button';
 import { RowsSkeleton } from '@/components/ui/skeleton';
+import { useVoice } from '@/hooks/use-voice';
 import apiClient from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/use-auth-store';
-import { useVoice } from '@/hooks/use-voice';
 import { ArrowUp, Mic, Paperclip, Square, Volume2, VolumeX } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -33,13 +34,15 @@ interface ChatSession {
 }
 
 const HELLO =
-  'Tell me what you ate, drank or measured, and I write it down. Or ask me about your papers.';
+  'Tell me what you ate, drank or measured, and I write it down. Ask me what is next, what your medicines are, or what your papers say.';
 
 const suggestions = [
   'I had 2 rotis and dal',
   'My sugar is 130 fasting',
   'I drank a glass of water',
-  'How am I doing today?',
+  'What should I do now?',
+  'What are my medicines today?',
+  'What is my HbA1c?',
   'Explain my last lab report',
 ];
 
@@ -179,8 +182,7 @@ export default function AIChatInterface() {
           {
             id: 'initial',
             role: 'ai',
-            content:
-              HELLO,
+            content: HELLO,
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           },
         ]);
@@ -200,8 +202,7 @@ export default function AIChatInterface() {
       {
         id: 'initial',
         role: 'ai',
-        content:
-          HELLO,
+        content: HELLO,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
@@ -268,7 +269,7 @@ export default function AIChatInterface() {
   return (
     <Page
       title="Tell me, or ask me"
-      lede="Say what you ate, drank or measured. Or ask about your papers."
+      lede="Your medicines, papers, food, sugar and water, in one place."
     >
       <div className="mt-10 grid grid-cols-1 gap-x-16 gap-y-10 lg:grid-cols-[1fr_300px]">
         <div className="flex min-w-0 flex-col">
@@ -310,17 +311,27 @@ export default function AIChatInterface() {
                       </p>
                       {(!!m.links?.length || m.canUndo) && (
                         <div className="mt-4 flex flex-wrap gap-2">
-                          {m.links?.map((l) => (
-                            <a
-                              key={l.url}
-                              className="choice inline-flex items-center"
-                              href={l.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {l.title}
-                            </a>
-                          ))}
+                          {m.links?.map((l) =>
+                            l.url.startsWith('/') ? (
+                              <Link
+                                key={l.url}
+                                className="choice inline-flex items-center"
+                                href={l.url}
+                              >
+                                {l.title}
+                              </Link>
+                            ) : (
+                              <a
+                                key={l.url}
+                                className="choice inline-flex items-center"
+                                href={l.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {l.title}
+                              </a>
+                            ),
+                          )}
                           {m.canUndo && m.id === undoable && (
                             <button
                               type="button"
@@ -366,19 +377,20 @@ export default function AIChatInterface() {
 
           {/* ─── The question ───────────────────── */}
           <div className="order-1">
-            {!hasChatConsent && (
-              <div className="sticky-note mb-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-                <div className="flex-1 basis-80">
-                  <h2 className="h3">AI Chat Consent Required</h2>
-                  <p className="mt-1">
-                    Under the DPDP Act, Maate requires your consent to process questions using AI
-                    models against your clinical records.
-                  </p>
-                </div>
-                <Button onClick={handleGrantConsent} disabled={grantingConsent}>
-                  {grantingConsent ? 'Enabling...' : 'Grant AI Chat Consent'}
-                </Button>
-              </div>
+            {!started && (
+              <RightNow
+                said={messages.length}
+                onRead={(text) => {
+                  voice.getReady();
+                  voice.speak(text);
+                }}
+                onSay={(text) => {
+                  // A line that ends in a space waits for the number or the food
+                  if (!text.endsWith(' ')) return void handleSend(text);
+                  setInput(text);
+                  inputRef.current?.focus();
+                }}
+              />
             )}
             <form
               className="relative"
@@ -449,10 +461,26 @@ export default function AIChatInterface() {
               </button>
               {voice.own?.available && (
                 <Link href="/voice" className="link inline-flex min-h-[44px] items-center">
-                  {voice.own.hasVoice ? 'An AI copy of your voice reads to you' : 'Hear answers in your own voice'}
+                  {voice.own.hasVoice
+                    ? 'An AI copy of your voice reads to you'
+                    : 'Hear answers in your own voice'}
                 </Link>
               )}
             </div>
+            {!hasChatConsent && (
+              <div className="sticky-note mt-5 flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+                <div className="flex-1 basis-80">
+                  <h2 className="h3">AI Chat Consent Required</h2>
+                  <p className="mt-1">
+                    Under the DPDP Act, Maate requires your consent to process questions using AI
+                    models against your clinical records. Writing things down works without it.
+                  </p>
+                </div>
+                <Button onClick={handleGrantConsent} disabled={grantingConsent}>
+                  {grantingConsent ? 'Enabling...' : 'Grant AI Chat Consent'}
+                </Button>
+              </div>
+            )}
             {!started && (
               <div className="mt-5 flex flex-wrap gap-2">
                 {suggestions.map((s) => (

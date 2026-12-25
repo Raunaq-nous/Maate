@@ -82,6 +82,12 @@ export class DailyController {
     return { data: await this.daily.today(userId) };
   }
 
+  /** What matters right now, for the companion */
+  @Get('now')
+  async now(@CurrentUser('sub') userId: string) {
+    return { data: await this.daily.now(userId) };
+  }
+
   @Post('food')
   async addFood(@CurrentUser('sub') userId: string, @Body() dto: AddFoodDto) {
     const { items, unknown } = readMeal(dto.text);

@@ -75,7 +75,7 @@ export interface Watch {
 
 export const START: Watch = { face: null, faceAt: 0, nearSince: null, times: 0, state: 'noFace' };
 const NEAR = 0.38;
-const HOLD_MS = 300;
+const HOLD_MS = 500;
 /** A hand in front of the mouth can hide the face, so the last place is kept this long */
 const REMEMBER_MS = 1500;
 

@@ -7,6 +7,7 @@
 
 import { DoctorDoor } from '@/components/kitchen/doctor-door';
 import { Empty, Initial, Page, Section } from '@/components/kitchen/kit';
+import { WatchedByMe } from '@/components/kitchen/watchers';
 import { Button } from '@/components/ui/button';
 import {
   Drawer,
@@ -178,6 +179,7 @@ export default function FamilyDashboard() {
         </>
       }
     >
+      <WatchedByMe />
       <Section
         title="Profiles You Manage"
         aside={loading ? undefined : `${ownedMembers.length} active`}

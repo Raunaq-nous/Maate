@@ -70,6 +70,7 @@ describe('Auth & Token Management', () => {
       foodLog: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       waterLog: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       carePlan: { findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      doseWatcher: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       voicePrint: { findUnique: jest.fn().mockResolvedValue(null), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       waterReminder: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },

@@ -192,6 +192,7 @@ export class ChatService {
       latest_vitals: vitalsMap,
       allergies: Array.isArray(user?.allergiesJson) ? (user?.allergiesJson as string[]) : [],
       today: (await this.daily?.inWords(userId)) ?? null,
+      latest_labs: (await this.daily?.labsInWords(userId)) ?? [],
     };
 
     // 7. Call AI Service Chat Engine

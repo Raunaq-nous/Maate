@@ -9,9 +9,10 @@ import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { PrismaService } from '../../common/database/database.module';
 import { REFILL_DAYS, supply } from '../daily/supply';
+import { runsOn } from './doses';
 import { ReminderType } from '@maate/database';
-import { addMinutes, startOfMinute, endOfMinute, format, getISODay } from 'date-fns';
-import { toZonedTime } from 'date-fns-tz';
+import { addDays, addMinutes, startOfMinute, endOfMinute, format, getISODay } from 'date-fns';
+import { fromZonedTime, toZonedTime } from 'date-fns-tz';
 
 @Injectable()
 export class ReminderSchedulerService {
@@ -56,8 +57,9 @@ export class ReminderSchedulerService {
       where: {
         isActive: true,
         deletedAt: null,
-        startDate: { lte: end },
-        OR: [{ endDate: null }, { endDate: { gte: start } }],
+        // A day wider than needed. The person's own date decides below.
+        startDate: { lte: addDays(end, 1) },
+        OR: [{ endDate: null }, { endDate: { gte: addDays(start, -1) } }],
       },
       include: { user: true },
     });
@@ -66,10 +68,7 @@ export class ReminderSchedulerService {
       const userTime = toZonedTime(new Date(), reminder.user.timezone || 'Asia/Kolkata');
       const currentIsoDay = getISODay(userTime); // 1 = Monday, ..., 7 = Sunday
 
-      // daysOfWeek filtering: If configured, verify today is included
-      if (reminder.daysOfWeek && reminder.daysOfWeek.length > 0 && !reminder.daysOfWeek.includes(currentIsoDay)) {
-        continue;
-      }
+      if (!runsOn(reminder, currentIsoDay, format(userTime, 'yyyy-MM-dd'))) continue;
 
       // Once a day, at ten in the morning, while there is still time to order
       if (this.isTimeInWindow('10:00', userTime, 5)) {
@@ -105,9 +104,43 @@ export class ReminderSchedulerService {
             body: `Time to take ${reminder.medicineName}${reminder.dosage ? ` (${reminder.dosage})` : ''}`,
             delay,
             scheduledDateKey,
+            time: scheduledTime,
           });
+          await this.watchDose(reminder, scheduledTime, delay, userTime);
         }
       }
+    }
+  }
+
+  /**
+   * Look again after the dose: first ask the person, then tell the family.
+   * One look for everything due at that time, so four tablets do not make four alerts.
+   */
+  private async watchDose(
+    reminder: { userId: string; escalateAfter: number; user: { timezone: string } },
+    time: string,
+    delay: number,
+    userTime: Date,
+  ) {
+    const after = reminder.escalateAfter || 30;
+    const date = format(userTime, 'yyyy-MM-dd');
+    const zone = reminder.user.timezone || 'Asia/Kolkata';
+    const job = {
+      userId: reminder.userId,
+      time,
+      dueAt: fromZonedTime(`${date}T${time}:00`, zone).toISOString(),
+      dayStart: fromZonedTime(`${date}T00:00:00`, zone).toISOString(),
+      escalateAfter: reminder.escalateAfter,
+    };
+    for (const [step, minutes] of [['person', Math.floor(after / 2)], ['family', after]] as const) {
+      await this.reminderQueue.add('open-dose', { ...job, step }, {
+        jobId: `OPEN_${step}_${reminder.userId}_${date}_${time.replace(':', '')}_${after}`,
+        delay: delay + minutes * 60_000,
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        // Kept for a while: the next scan must not add the same look again
+        removeOnComplete: { age: 86_400 },
+      });
     }
   }
 
@@ -183,7 +216,8 @@ export class ReminderSchedulerService {
       delay: jobData.delay,
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
-      removeOnComplete: true,
+      // Kept for a day: the scan sees the same reminder again in its own minute and must not send it twice
+      removeOnComplete: { age: 86_400 },
     });
     
     this.logger.debug(`Enqueued ${jobData.type} reminder (jobId=${jobId}) for user ${jobData.userId} with ${jobData.delay}ms delay`);

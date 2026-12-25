@@ -11,6 +11,8 @@ export const BOXES = [
   { name: 'Night', color: 'var(--box-3)' },
 ] as const;
 
+/** How much the camera saw: the pack only, or also the hand at the mouth */
+export type Camera = 'pack' | 'hand';
 export type BoxState = 'empty' | 'taken' | 'late' | 'later';
 export type CellState = 'none' | 'taken' | 'missed' | 'later';
 
@@ -42,6 +44,8 @@ export interface Dose {
   taken: boolean;
   /** The camera saw the right pack */
   checked: boolean;
+  /** And then a hand at the mouth */
+  seen: boolean;
   snoozed: boolean;
   /** Its time had passed before the medicine was added, so nobody missed it. */
   before: boolean;
@@ -57,7 +61,8 @@ export interface Box {
 /** Minutes of grace before an unopened box counts as late. */
 export const GRACE_MINUTES = 30;
 const NOTE = /Times taken: ([\d:, ]+)/;
-const CAMERA = /Pack checked with the camera: ([\d:, ]+)/;
+const PACK = /Pack checked with the camera: ([\d:, ]+)/;
+const HAND = /Hand seen at the mouth: ([\d:, ]+)/;
 
 const minutes = (time: string) => {
   const [h, m] = time.split(':').map(Number);
@@ -90,9 +95,13 @@ export function timesTaken(med: Medicine, log?: ReminderLog | null): string[] {
 }
 
 /** The times at which the camera saw the right pack before the dose was marked. */
-export function timesChecked(log?: ReminderLog | null): string[] {
+export const timesChecked = (log?: ReminderLog | null) => timesNoted(PACK, log);
+/** The times at which it also saw a hand go to the mouth. */
+export const timesSeen = (log?: ReminderLog | null) => timesNoted(HAND, log);
+
+function timesNoted(what: RegExp, log?: ReminderLog | null): string[] {
   if (log?.response !== 'TAKEN') return [];
-  return (log.notes?.match(CAMERA)?.[1] ?? '')
+  return (log.notes?.match(what)?.[1] ?? '')
     .split(',')
     .map((t) => t.trim())
     .filter(Boolean);
@@ -104,17 +113,20 @@ export function markTimes(
   log: ReminderLog | null | undefined,
   times: string[],
   taken: boolean,
-  camera = false,
+  camera?: Camera,
 ): { response: 'TAKEN' | 'SKIPPED'; notes?: string } {
   const all = med.timesOfDay ?? [];
   const before = timesTaken(med, log);
   const after = all.filter((t) => (times.includes(t) ? taken : before.includes(t)));
   if (!after.length && all.length) return { response: 'SKIPPED', notes: '' };
-  const kept = timesChecked(log).filter((t) => before.includes(t));
-  const checked = after.filter((t) => kept.includes(t) || (camera && times.includes(t)));
+  const noted = (old: string[], now: boolean) =>
+    after.filter((t) => (old.includes(t) && before.includes(t)) || (now && times.includes(t)));
+  const checked = noted(timesChecked(log), !!camera);
+  const seen = noted(timesSeen(log), camera === 'hand');
   const notes = [
     all.length > 1 && `Times taken: ${after.join(', ')}`,
     checked.length && `Pack checked with the camera: ${checked.join(', ')}`,
+    seen.length && `Hand seen at the mouth: ${seen.join(', ')}`,
   ].filter(Boolean);
   return { response: 'TAKEN', ...(notes.length && { notes: notes.join('. ') }) };
 }
@@ -140,6 +152,7 @@ export function todaysBoxes(meds: Medicine[], logs: ReminderLog[], now: Date): B
         time,
         taken: done.includes(time),
         checked: timesChecked(log).includes(time),
+        seen: timesSeen(log).includes(time),
         snoozed: until > now.getTime(),
         before: startedAfter(med, time, now),
       });

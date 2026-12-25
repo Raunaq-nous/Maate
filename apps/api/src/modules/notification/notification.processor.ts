@@ -10,6 +10,24 @@ import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { isPushSubscription, sendWebPush } from './web-push';
 import { PrismaService } from '../../common/database/database.module';
 
+/** Where a tap on it leads. `for` opens the right family profile. */
+export function pageFor(data?: { type?: string; patientId?: string }): string {
+  const who = data?.patientId ? `?for=${data.patientId}` : '';
+  switch (data?.type) {
+    case 'REFILL':
+      return '/daily';
+    case 'MEDICINE':
+    case 'DOSE_OPEN':
+      return `/check${who}`;
+    case 'DOSE_MISSED':
+      return data.patientId ? `/reminders${who}` : '/family';
+    case 'WATCH_ASKED':
+      return '/family';
+    default:
+      return '/dashboard';
+  }
+}
+
 @Processor('notifications')
 export class NotificationProcessor {
   private readonly logger = new Logger(NotificationProcessor.name);
@@ -24,7 +42,7 @@ export class NotificationProcessor {
     const { notificationId, pushToken, title, body, data } = job.data;
 
     if (isPushSubscription(pushToken)) {
-      const gone = await sendWebPush(pushToken, { title, body, url: data?.type === 'REFILL' ? '/daily' : '/dashboard' });
+      const gone = await sendWebPush(pushToken, { title, body, url: pageFor(data) });
       if (gone) await this.markTokenAsInactive(pushToken);
       else
         await this.prisma.notification.update({

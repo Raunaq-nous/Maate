@@ -102,6 +102,8 @@ class ChatbotEngine:
             if health_profile.get("latest_vitals"):
                 vitals_str = ", ".join([f"{k}: {v}" for k, v in health_profile["latest_vitals"].items()])
                 hp_parts.append(f"• Latest Vitals: {vitals_str}")
+            if health_profile.get("latest_labs"):
+                hp_parts.append(f"• Latest Lab Results: {', '.join(health_profile['latest_labs'])}")
             if health_profile.get("allergies"):
                 hp_parts.append(f"• Known Allergies: {', '.join(health_profile['allergies'])}")
             if health_profile.get("today"):

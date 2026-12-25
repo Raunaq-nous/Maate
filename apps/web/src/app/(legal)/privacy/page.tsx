@@ -71,6 +71,12 @@ export default function PrivacyPage() {
         helper you add to a family profile sees that profile until you remove them.
       </p>
 
+      <p className="mt-3">
+        If you ask somebody to look out for your medicines and they say yes, they are told when a
+        dose is not marked. They hear your name, how many and what time, not which medicine. Helpers
+        of a family profile also hear which one. You can stop it under The week.
+      </p>
+
       <h2 className="h2">Papers of someone else</h2>
       <p>Ask them before you add their papers. For a child, a parent or guardian has to agree.</p>
 

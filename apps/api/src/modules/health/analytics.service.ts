@@ -126,7 +126,7 @@ export class AnalyticsService {
 
   // ─── Lab values from the papers ───────────
   // One value per test and day, oldest first. The date is the one printed on the paper.
-  private async labReadings(userId: string, start: Date | undefined, end: Date) {
+  async labReadings(userId: string, start: Date | undefined, end: Date) {
     const papers = await this.prisma.document.findMany({
       where: { userId, deletedAt: null, ocrStatus: 'COMPLETED' },
       select: {

@@ -38,6 +38,7 @@ export type Verdict =
   | { kind: 'unknown' };
 
 const SURE = 60;
+const SHARP = 80;
 /** A finding counts once this many pictures agree on it */
 const AGREE = 2;
 const UNKNOWN_AFTER = 4;
@@ -119,6 +120,33 @@ export function expiryIn(text: string): string | null {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
+/**
+ * Only a pack that was really read may be called "not on your list".
+ * On a slanted picture the small print comes through while the name breaks into scraps like "etformip".
+ */
+function isClear(words: Word[], meds: Medicine[]): boolean {
+  const long = words.flatMap((w) =>
+    tokens(w.text)
+      .filter((t) => /^[a-z]{4,}$/.test(t))
+      .map((text) => ({ text, sharp: w.confidence >= SHARP })),
+  );
+  const sharp = long.filter((w) => w.sharp).length;
+  const scraps = long.filter((w) => !w.sharp && w.text.length >= 5);
+  const looksListed = meds.flatMap(nameWords).some((n) => scraps.some((s) => share(s.text, n)));
+  return sharp >= 3 && sharp >= long.length * 0.6 && !looksListed;
+}
+
+/** Five letters in a row that are the same */
+const share = (a: string, b: string) =>
+  [...a].some((_, i) => i + 5 <= a.length && b.includes(a.slice(i, i + 5)));
+
+/** "Metformin m ydrochloride": the letter is the start of the next word, read badly */
+const isTorn = (letter: string, next: string[]) =>
+  letter.length === 1 && [...COMMON].some((w) => w.length > 6 && next.includes(w.slice(1)));
+/** Also when the end of it was not read: "hydrochlori" */
+const isCommon = (t: string) =>
+  COMMON.has(t) || (t.length > 6 && [...COMMON].some((w) => w.startsWith(t)));
+
 export function readPack(words: Word[], meds: Medicine[]): Reading {
   const sure = words.filter((w) => w.confidence >= SURE).map((w) => w.text);
   const text = sure.join(' ');
@@ -134,7 +162,7 @@ export function readPack(words: Word[], meds: Medicine[]): Reading {
   list.forEach((t, i) => {
     // The brand name carries its strength without a unit: "GLYCIPHAGE 500"
     const beforeNumber = list[i - 1];
-    const isName = !!beforeNumber && /^[a-z]{4,}$/.test(beforeNumber) && !COMMON.has(beforeNumber);
+    const isName = !!beforeNumber && /^[a-z]{4,}$/.test(beforeNumber) && !isCommon(beforeNumber);
     const afterIP = beforeNumber === 'ip' || beforeNumber === 'bp' || beforeNumber === 'usp';
     if (
       /^\d+(\.\d+)?$/.test(t) &&
@@ -142,7 +170,8 @@ export function readPack(words: Word[], meds: Medicine[]): Reading {
     )
       strengths.push(Number(t));
     // Only right behind a name, so a stray letter elsewhere means nothing
-    if (VARIANTS.has(t) && isName) variants.add(asVariant(t));
+    if (VARIANTS.has(t) && isName && !isTorn(t, list.slice(i + 1, i + 3)))
+      variants.add(asVariant(t));
   });
   for (const [r, v] of VARIANT_WORDS) if (r.test(text)) variants.add(v);
 
@@ -151,7 +180,7 @@ export function readPack(words: Word[], meds: Medicine[]): Reading {
     strengths: [...new Set(strengths)],
     variants: [...variants],
     expiry: expiryIn(text),
-    clear: list.filter((t) => /^[a-z]{4,}$/.test(t)).length >= 3,
+    clear: isClear(words, meds),
   };
 }
 
@@ -230,6 +259,20 @@ export function judge(readings: Reading[], meds: Medicine[], boxes: Box[], now: 
     late: clock - minutes(dose.time) > LATE_MINUTES,
   };
 }
+
+/** The dose to show next: due by now and not taken. Null when there is none. */
+export function nextDue(boxes: Box[], now: Date): Dose | null {
+  const clock = now.getHours() * 60 + now.getMinutes();
+  return (
+    boxes
+      .flatMap((b) => b.doses)
+      .filter((d) => !d.taken && !d.before && minutes(d.time) - clock <= EARLY_MINUTES)
+      .sort((a, b) => minutes(a.time) - minutes(b.time))[0] ?? null
+  );
+}
+
+/** Only a full match at the right time goes on by itself. Anything else waits for the person. */
+export const goesOn = (v: Verdict) => v.kind === 'right' && !v.noStrength && !v.late;
 
 const plain = (n: number) => `${Number(n.toFixed(3))} mg`;
 const and = (list: string[]) => list.join(' and ');

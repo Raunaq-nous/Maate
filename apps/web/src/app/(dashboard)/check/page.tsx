@@ -9,8 +9,8 @@ import { FinePrint, Page } from '@/components/kitchen/kit';
 import { Button } from '@/components/ui/button';
 import { useDay } from '@/hooks/use-day';
 import { useVoice } from '@/hooks/use-voice';
-import type { Dose } from '@/lib/boxes';
-import { judge, Reading, readPack, Verdict, words } from '@/lib/pack';
+import type { Dose, Camera as Saw } from '@/lib/boxes';
+import { goesOn, judge, nextDue, Reading, readPack, Verdict, words } from '@/lib/pack';
 import { handReader, HandReader, printReader, PrintReader } from '@/lib/readers';
 import { hint, look, START, watch } from '@/lib/vision';
 import { useAuthStore } from '@/store/use-auth-store';
@@ -18,22 +18,29 @@ import { Camera, Check } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-type Step = 'start' | 'pack' | 'mouth' | 'swallowed' | 'done';
+type Step = 'start' | 'pack' | 'mouth' | 'saving' | 'done';
+
+/** Long enough to hear the answer and to say no */
+const GO_ON_MS = 6000;
+const NEXT_MS = 9000;
 
 const SMALL = 200;
 const WIDE = 1280;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The picture as the reader wants it: not too big, and turned if the pack is held sideways */
-function picture(video: HTMLVideoElement, turn: number) {
+/** Degrees to try when a picture cannot be read: a slanted strip first, then sideways and upside down */
+const TURNS = [0, -10, 10, 90, 180, 270];
+
+function picture(video: HTMLVideoElement, degrees: number) {
   const scale = Math.min(1, WIDE / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.round(video.videoWidth * scale);
   const h = Math.round(video.videoHeight * scale);
   const c = document.createElement('canvas');
-  [c.width, c.height] = turn % 2 ? [h, w] : [w, h];
+  [c.width, c.height] = degrees % 180 === 90 ? [h, w] : [w, h];
   const g = c.getContext('2d')!;
   g.translate(c.width / 2, c.height / 2);
-  g.rotate((turn * Math.PI) / 2);
+  g.rotate((degrees * Math.PI) / 180);
   g.drawImage(video, -w / 2, -h / 2, w, h);
   return c;
 }
@@ -56,19 +63,23 @@ export default function CheckPage() {
   const [problem, setProblem] = useState('');
   const [round, setRound] = useState(0);
   const [saving, setSaving] = useState(false);
+  /** The person stopped it from going on by itself */
+  const [waiting, setWaiting] = useState(false);
+  const [hand, setHand] = useState(false);
   const dose = useRef<Dose | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const latest = useRef(day);
   latest.current = day;
 
-  const begin = () => {
+  const begin = useCallback(() => {
     getReady();
+    setWaiting(false);
     dose.current = null;
     setProblem('');
     setVerdict({ kind: 'reading' });
     setStep('pack');
     setRound((r) => r + 1);
-  };
+  }, [getReady]);
   const quit = useCallback(() => {
     hush();
     dose.current = null;
@@ -122,11 +133,11 @@ export default function CheckPage() {
               : 'Reading. Keep it there.',
         );
         const { meds, boxes, now } = latest.current;
-        const reading = readPack(await print.read(picture(v, turn)), meds);
+        const reading = readPack(await print.read(picture(v, TURNS[turn]!)), meds);
         if (!on) return;
-        // Nothing readable this way up, so look at it sideways next, then upside down
+        // Not readable this way, so turn it a little for the next look, then all the way
         if (!reading.clear && !reading.meds.length) {
-          turn = (turn + 1) % 4;
+          turn = (turn + 1) % TURNS.length;
           blind++;
         } else blind = 0;
         readings.push(reading);
@@ -146,7 +157,7 @@ export default function CheckPage() {
         const at = performance.now();
         w = watch(w, hands.see(v, at), at);
         if (w.times > 0) {
-          setStep('swallowed');
+          setStep('saving');
           return;
         }
         setTip(
@@ -210,20 +221,49 @@ export default function CheckPage() {
     if (verdict.kind === 'right') dose.current = verdict.dose;
     speak(`${said.title}. ${said.text}`);
   }, [verdict, speak]);
-  useEffect(() => {
-    if (step === 'swallowed') speak('I saw your hand at your mouth. Did you swallow it?');
-  }, [step, speak]);
-
-  const save = async () => {
+  const save = useCallback(async (saw: Saw) => {
     const d = dose.current;
     if (!d) return;
     setSaving(true);
-    const ok = await day.markMedicine(d.med, [d.time], true, true, true);
+    const ok = await latest.current.markMedicine(d.med, [d.time], true, true, saw);
     setSaving(false);
-    if (!ok) return;
-    speak(`${d.med.medicineName} is marked as taken.`);
-    setStep('done');
+    // Not saved: back to the pack's answer, where "I took it" can be tapped again
+    setWaiting(!ok);
+    setHand(ok && saw === 'hand');
+    setStep(ok ? 'done' : 'pack');
+  }, []);
+  useEffect(() => {
+    if (step === 'saving') save('hand');
+  }, [step, save]);
+
+  const takeBack = async () => {
+    const d = dose.current;
+    if (!d) return;
+    hush();
+    setWaiting(true);
+    if (await day.markMedicine(d.med, [d.time], false)) setStep('mouth');
   };
+
+  const nextName = nextDue(day.boxes, day.now)?.med.medicineName;
+  useEffect(() => {
+    if (step !== 'done') return;
+    speak(
+      `${hand ? 'I saw your hand at your mouth, so ' : ''}${dose.current?.med.medicineName} is marked as taken. ` +
+        (nextName ? `Next, show me ${nextName}.` : 'That was the last one for now.'),
+    );
+  }, [step, hand, nextName, speak]);
+
+  // It goes on by itself: the pack, then the face, then the next pack
+  const onItsOwn =
+    !waiting && ((step === 'pack' && goesOn(verdict)) || (step === 'done' && !!nextName));
+  useEffect(() => {
+    if (!onItsOwn) return;
+    const t = setTimeout(
+      () => (step === 'pack' ? setStep('mouth') : begin()),
+      step === 'pack' ? GO_ON_MS : NEXT_MS,
+    );
+    return () => clearTimeout(t);
+  }, [onItsOwn, step, begin]);
 
   const open = day.boxes.flatMap((b) => b.doses).filter((d) => !d.taken).length;
 
@@ -246,7 +286,7 @@ export default function CheckPage() {
             )}
             <div className="mt-3 flex flex-wrap gap-3">
               {step === 'mouth' && (
-                <Button onClick={save} disabled={saving}>
+                <Button onClick={() => save('pack')} disabled={saving}>
                   I took it
                 </Button>
               )}
@@ -283,11 +323,9 @@ export default function CheckPage() {
             ) : (
               <>
                 <ol className="list-decimal space-y-2 pl-6">
-                  <li>
-                    Show the printed back of the strip. I read the name, the mg and the expiry.
-                  </li>
-                  <li>If it is right, turn to the front camera and take it.</li>
-                  <li>Tell me you swallowed it, and I mark it as taken.</li>
+                  <li>Show the printed back of the strip. I compare it with your list.</li>
+                  <li>If it is right, the front camera opens by itself. Take the medicine.</li>
+                  <li>I see your hand at your mouth, mark the dose and ask for the next one.</li>
                 </ol>
                 <p className="mt-5">
                   {open
@@ -306,10 +344,11 @@ export default function CheckPage() {
         {step === 'pack' && result && (
           <div role="status">
             <span className={`tag ${result.ok ? 'good' : 'bad'}`}>
-              {result.ok ? 'Matches your list' : 'Stop and look'}
+              {result.ok ? 'Approved: it matches your list' : 'Stop and look'}
             </span>
             <h2 className="h2 mt-4">{result.title}</h2>
             <p className="mt-3">{result.text}</p>
+            {onItsOwn && <p className="mt-3">The front camera opens by itself in a moment.</p>}
             <div className="mt-6 flex flex-wrap gap-3">
               {result.ok && (
                 <Button
@@ -321,8 +360,13 @@ export default function CheckPage() {
                   Now watch me take it
                 </Button>
               )}
+              {onItsOwn && (
+                <Button variant="ghost" onClick={() => setWaiting(true)}>
+                  Wait
+                </Button>
+              )}
               {result.ok && (
-                <Button variant="outline" onClick={save} disabled={saving}>
+                <Button variant="outline" onClick={() => save('pack')} disabled={saving}>
                   I took it
                 </Button>
               )}
@@ -333,22 +377,7 @@ export default function CheckPage() {
           </div>
         )}
 
-        {step === 'swallowed' && (
-          <div role="status">
-            <h2 className="h2">Did you swallow it?</h2>
-            <p className="mt-3">
-              I saw your hand at your mouth. I cannot see if the medicine went down, so you tell me.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button onClick={save} disabled={saving}>
-                Yes, I took it
-              </Button>
-              <Button variant="outline" onClick={() => setStep('mouth')}>
-                Not yet
-              </Button>
-            </div>
-          </div>
-        )}
+        {step === 'saving' && <p className="h3">One moment…</p>}
 
         {step === 'done' && (
           <div role="status">
@@ -357,13 +386,28 @@ export default function CheckPage() {
               Marked as taken
             </h2>
             <p className="mt-3">
-              {dose.current?.med.medicineName}, {dose.current?.time}.
+              {dose.current?.med.medicineName}, {dose.current?.time}.{' '}
+              {hand &&
+                'I saw your hand at your mouth. I cannot see it go down, so tell me if you did not swallow it.'}
             </p>
+            {nextName && <p className="h3 mt-4">Next: {nextName}</p>}
+            {onItsOwn && <p className="small mt-1">The camera opens by itself in a moment.</p>}
             <div className="mt-6 flex flex-wrap gap-3">
-              {open > 0 && <Button onClick={begin}>Check the next one</Button>}
-              <Button asChild variant="outline">
-                <Link href="/dashboard">Back to today</Link>
+              {nextName ? (
+                <Button onClick={begin}>Show the next one</Button>
+              ) : (
+                <Button asChild>
+                  <Link href="/dashboard">Back to today</Link>
+                </Button>
+              )}
+              <Button variant="outline" onClick={takeBack}>
+                I did not swallow it
               </Button>
+              {onItsOwn && (
+                <Button variant="ghost" onClick={() => setWaiting(true)}>
+                  Wait
+                </Button>
+              )}
             </div>
           </div>
         )}

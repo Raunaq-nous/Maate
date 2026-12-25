@@ -142,6 +142,7 @@ describe('Reminders that think first', () => {
   it('says once in the morning that a medicine runs out', async () => {
     const queue = { add: jest.fn() };
     const med = {
+      startDate: new Date('2026-01-01'),
       id: 'm', userId: 'u', medicineName: 'Metformin', timesOfDay: ['08:00'], daysOfWeek: [], unitsPerDose: 1,
       stockUnits: 3, stockCountedOn: new Date('2026-12-25'), user: { timezone: 'Asia/Kolkata' },
     };
@@ -164,7 +165,7 @@ describe('Reminders that think first', () => {
   it('sends nothing when there is no need, and keeps refills out of the dose log', async () => {
     const prisma = { reminderLog: { create: jest.fn() } };
     const push = { sendPushNotification: jest.fn() };
-    const p = new ReminderProcessor(prisma as any, push as any, { waterNudge: jest.fn().mockResolvedValue(null) } as any);
+    const p = new ReminderProcessor(prisma as any, push as any, { waterNudge: jest.fn().mockResolvedValue(null) } as any, {} as any);
     await p.handleReminder({ data: { type: 'WATER', userId: 'u' } } as any);
     expect(push.sendPushNotification).not.toHaveBeenCalled();
     await p.handleReminder({ data: { type: 'REFILL', userId: 'u', title: 't', body: 'b' } } as any);

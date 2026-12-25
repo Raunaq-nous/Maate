@@ -5,6 +5,7 @@ import {
   ReminderLog,
   runsOn,
   timesChecked,
+  timesSeen,
   timesTaken,
   todaysBoxes,
   weekGrid,
@@ -80,7 +81,7 @@ describe('a medicine taken several times a day', () => {
   });
 
   it('remembers which pack the camera checked, for that time only', () => {
-    const one = markTimes(m, null, ['08:00'], true, true);
+    const one = markTimes(m, null, ['08:00'], true, 'pack');
     expect(one.notes).toBe('Times taken: 08:00. Pack checked with the camera: 08:00');
     const two = markTimes(m, log('m', one), ['14:00'], true);
     expect(timesTaken(m, log('m', two))).toEqual(['08:00', '14:00']);
@@ -88,7 +89,9 @@ describe('a medicine taken several times a day', () => {
     const back = markTimes(m, log('m', two), ['08:00'], false);
     expect(timesChecked(log('m', back))).toEqual([]);
     const single = med('s', ['08:00']);
-    const s = log('s', markTimes(single, null, ['08:00'], true, true));
+    const s = log('s', markTimes(single, null, ['08:00'], true, 'hand'));
+    expect(timesSeen(s)).toEqual(['08:00']);
+    expect(timesSeen(log('m', two))).toEqual([]);
     expect([timesTaken(single, s), timesChecked(s)]).toEqual([['08:00'], ['08:00']]);
   });
 
