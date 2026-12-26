@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The lunch box from the website's icon, small enough for a round icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="720"
+    android:viewportHeight="720">
+    <group
+        android:translateX="104"
+        android:translateY="104">
+        <path
+            android:fillColor="#a8371a"
+            android:pathData="M156,146H356a60,60 0,0 1,60 60V306a60,60 0,0 1,-60 60H156a60,60 0,0 1,-60 -60V206a60,60 0,0 1,60 -60z" />
+        <path
+            android:fillColor="#f7ca50"
+            android:pathData="M160,176H210a34,34 0,0 1,34 34V302a34,34 0,0 1,-34 34H160a34,34 0,0 1,-34 -34V210a34,34 0,0 1,34 -34z" />
+        <path
+            android:fillColor="#fff6e9"
+            android:pathData="M302,176H352a34,34 0,0 1,34 34V302a34,34 0,0 1,-34 34H302a34,34 0,0 1,-34 -34V210a34,34 0,0 1,34 -34z" />
+        <path
+            android:fillColor="#f2935c"
+            android:pathData="M327,224a34,34 0,1 1,0 68a34,34 0,1 1,0 -68z" />
+    </group>
+</vector>

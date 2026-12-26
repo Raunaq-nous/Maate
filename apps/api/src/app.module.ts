@@ -39,7 +39,7 @@ import { SecurityModule } from './common/security/security.module';
             ? { target: 'pino-pretty', options: { colorize: true } }
             : undefined,
         level: process.env['LOG_LEVEL'] || 'info',
-        redact: ['req.headers.authorization', 'req.body.password', 'req.body.otp'],
+        redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'req.body.otp'],
       },
     }),
 

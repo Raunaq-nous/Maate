@@ -70,3 +70,6 @@ apps/mobile/android/
 Thumbs.db
 .vercel
 .env*
+
+# Backups made by maate.sh
+maate-backup-*.tar.gz

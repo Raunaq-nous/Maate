@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "health.maate.app",
+      "sha256_cert_fingerprints": ["81:E1:70:F8:3D:D6:EB:8E:D9:B8:5F:AD:AB:DD:97:74:35:72:D9:9B:9B:E4:D9:46:8C:00:37:BA:33:58:86:4F"]
+    }
+  }
+]

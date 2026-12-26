@@ -56,7 +56,14 @@ export function useAuth() {
       if (consentAiSummarization) consentPurposes.push("AI_SUMMARIZATION");
       if (consentAiChat) consentPurposes.push("AI_CHAT");
 
-      await apiClient.post("/auth/register", { ...registerPayload, consentPurposes });
+      const res = await apiClient.post("/auth/register", { ...registerPayload, consentPurposes });
+      // A server without email sends no code. Then the account is ready at once.
+      if (!res.data.verifyEmail && res.data.accessToken) {
+        setAuth(res.data.user, res.data.accessToken, res.data.refreshToken);
+        toast({ title: "Account created", description: "Welcome to Maate." });
+        router.push("/dashboard");
+        return;
+      }
       toast({
         title: "Account created",
         description: "Please verify your email to continue.",

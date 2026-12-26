@@ -114,7 +114,7 @@ async def extract_document(request: OCRExtractRequest):
     """
     try:
         # Step 0: Download file
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=60) as client:
             response = await client.get(request.file_url)
             if response.status_code != 200:
                 raise HTTPException(400, f"Failed to fetch file from URL: {response.status_code}")

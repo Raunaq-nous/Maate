@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Maate</string>
+    <string name="title">Open your Maate</string>
+    <string name="how">On this phone, open the link you were sent and tap “Open Maate”. Or type the address here.</string>
+    <string name="check">Is this the address you were sent? Your password and your papers go there.</string>
+    <string name="label">Address</string>
+    <string name="hint">maate.example.com</string>
+    <string name="open">Open Maate</string>
+    <string name="looking">Looking for it…</string>
+    <string name="not_an_address">That is not an address. It looks like maate.example.com.</string>
+    <string name="not_found">I cannot reach Maate there. Check the address and your internet.</string>
+    <string name="change">Change address</string>
+
+    <color name="paper">#fbd9bd</color>
+    <color name="ink">#3d1a10</color>
+    <color name="brick">#a8371a</color>
+
+    <style name="Maate" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">@color/brick</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Maate.Clear" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

@@ -80,6 +80,23 @@ Maate Monorepo (pnpm + Turborepo)
 
 ---
 
+## 📱 On a real phone
+
+You need a computer or server with Docker and 8 GB of memory. It keeps the records and reads the papers; the phone only shows them.
+
+```bash
+./maate.sh start                     # a free, temporary https address
+./maate.sh start maate.example.com   # or your own domain, on a server with ports 80 and 443 open
+```
+
+It prints an address that ends in `/get-app`. Open that on the phone: Android downloads the app there, an iPhone adds Maate to the home screen. `./maate.sh backup` saves all records and papers in one file. On Windows, run it in Git Bash or WSL.
+
+- The free address comes from a Cloudflare quick tunnel. It works while the computer is awake and changes when the tunnel restarts; in the app, hold the icon and tap "Change address". Cloudflare handles the traffic in readable form on its way through. For real patients, use your own domain on your own server.
+- Without an email server, a new account works at once, but a forgotten password cannot be reset by email.
+- Keys go in `.env.phone`: `GOOGLE_VISION_API_KEY` for handwriting, `GROQ_API_KEY` for free questions to the AI.
+
+The Android app is in `apps/android`. It opens the website full screen in the phone's Chrome. To build it, put `storeFile`, `storePassword` and `keyAlias` in `apps/android/key.properties`, run `gradle assembleRelease` (Gradle 8.11 to 8.14, Android SDK 36) and copy the result to `apps/web/public/maate.apk`. Always sign with the same key: a phone refuses an update signed with another one, and `apps/web/public/.well-known/assetlinks.json` names its fingerprint.
+
 ## 🛠️ Local Development Quickstart
 
 ### Prerequisites

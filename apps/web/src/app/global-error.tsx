@@ -27,8 +27,8 @@ export default function GlobalError({
         <main className="page">
           <h1 className="title">Maate could not start</h1>
           <p className="lede">
-            A core system component failed to initialize. We are automatically logging this incident
-            for our engineering team.
+            Your records are safe. Try once more. If it keeps happening, update the browser on this
+            phone.
           </p>
           <Button className="mt-8" onClick={() => reset()}>
             Restart Maate

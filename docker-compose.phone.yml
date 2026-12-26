@@ -1,0 +1,163 @@
+# ============================================
+# MAATE — the whole app on one computer, for a phone
+# Start it with ./maate.sh start. It writes .env.phone and gives you the address.
+# ============================================
+
+name: maate-phone
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # A free, temporary https address. Not used when you have your own domain.
+  tunnel:
+    <<: *restart
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://door:80
+
+  door:
+    <<: *restart
+    image: caddy:2.8-alpine
+    environment:
+      SITE: ${SITE:-:80}
+    ports:
+      - "${HTTP_PORT:-127.0.0.1:8088}:80"
+      - "${HTTPS_PORT:-127.0.0.1:8443}:443"
+    volumes:
+      - ./infrastructure/phone/Caddyfile:/etc/caddy/Caddyfile:ro
+      - door:/data
+
+  web:
+    <<: *restart
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+
+  migrate:
+    build: &api
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: maate-phone-api
+    working_dir: /app/packages/database
+    command: node_modules/.bin/prisma migrate deploy
+    environment:
+      DATABASE_URL: &db postgresql://maate:${POSTGRES_PASSWORD}@postgres:5432/maate?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *restart
+    build: *api
+    image: maate-phone-api
+    environment:
+      NODE_ENV: production
+      APP_PORT: 3000
+      TRUST_PROXY_HOPS: 1
+      DATABASE_URL: *db
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY}
+      AI_SERVICE_URL: http://ai:8000
+      OCR_SERVICE_URL: http://ocr:8000
+      VOICE_SERVICE_URL: ${VOICE_SERVICE_URL:-}
+      # The phone sends its papers straight to the file store, through the same address
+      S3_ENDPOINT: ${ADDRESS}
+      S3_REGION: us-east-1
+      S3_BUCKET: maate-files
+      S3_ACCESS_KEY_ID: maate
+      S3_SECRET_ACCESS_KEY: ${FILES_PASSWORD}
+      S3_FORCE_PATH_STYLE: "true"
+      CORS_ORIGINS: ${ADDRESS}
+      WEB_URL: ${ADDRESS}
+      ENABLE_DEV_TOOLS: "false"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${ADDRESS}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 5s
+      retries: 30
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      files:
+        condition: service_started
+
+  ocr:
+    <<: *restart
+    build: ./services/ocr-service
+    environment:
+      ENVIRONMENT: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      GOOGLE_VISION_API_KEY: ${GOOGLE_VISION_API_KEY:-}
+
+  ai:
+    <<: *restart
+    build: ./services/ai-service
+    environment:
+      ENVIRONMENT: production
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/2
+      DATABASE_URL: postgresql://maate:${POSTGRES_PASSWORD}@postgres:5432/maate
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+
+  # The own voice. Needs 8 GB of memory: ./maate.sh start --voice
+  voice:
+    <<: *restart
+    profiles: [voice]
+    build: ./services/voice-service
+    environment:
+      VOICE_ENGINE: light
+      VOICE_THREADS: 4
+
+  # Uploaded papers, kept as files in a Docker volume
+  files:
+    <<: *restart
+    image: versity/versitygw:v1.12.0
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /data/files/maate-files /data/about && exec versitygw --port :7070 posix --sidecar /data/about /data/files"]
+    environment:
+      ROOT_ACCESS_KEY: maate
+      ROOT_SECRET_KEY: ${FILES_PASSWORD}
+    volumes:
+      - files:/data
+
+  postgres:
+    <<: *restart
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: maate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: maate
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./infrastructure/docker/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # Over the network: during the first setup it answers on the socket only
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "maate"]
+      interval: 3s
+      retries: 40
+
+  redis:
+    <<: *restart
+    image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    volumes:
+      - redis:/data
+
+volumes:
+  door:
+  files:
+  postgres:
+  redis:

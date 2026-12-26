@@ -7,3 +7,6 @@ coverage
 .env*
 !packages/database/prisma/schema.prisma
 !packages/database/prisma/migrations
+maate-backup-*.tar.gz
+apps/android
+apps/mobile

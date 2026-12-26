@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Their code is newer than the Chrome on a phone that has not been updated since 2020
+  transpilePackages: ["@mediapipe/tasks-vision", "@tanstack/react-query", "@tanstack/query-core"],
   /* Enable experimental features for Next.js 15 */
   experimental: {
     // serverActions: true, // Enabled by default in v15

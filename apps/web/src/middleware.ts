@@ -15,6 +15,7 @@ const PUBLIC_ROUTES = [
   '/shared/doctor',
   '/terms',
   '/privacy',
+  '/get-app',
   '/',
 ];
 const AUTH_ROUTES = ['/login', '/register'];
@@ -51,9 +52,10 @@ export const config = {
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
      * - manifest.json (PWA manifest)
+     * - maate.apk and .well-known (the Android app, and the proof that it is ours)
      * - vision (the camera's reader files)
      * - sw.js, offline.html and icons (service worker, offline page, app icons)
      */
-    '/((?!api|_next/static|_next/image|favicon.ico|manifest.json|_vercel|sw.js|offline.html|icons/|vision/).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|manifest.json|_vercel|sw.js|offline.html|icons/|vision/|maate.apk|\\.well-known/).*)',
   ],
 };

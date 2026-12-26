@@ -65,6 +65,12 @@ export default function LoginPage() {
           Register now
         </Link>
       </p>
+      {/* Inside the installed app there is nothing left to install */}
+      <p className="mt-3 [@media(display-mode:standalone)]:hidden">
+        <Link href="/get-app" className="link">
+          Maate on your phone
+        </Link>
+      </p>
     </>
   );
 }

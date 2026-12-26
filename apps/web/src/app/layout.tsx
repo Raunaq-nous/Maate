@@ -60,7 +60,7 @@ export default function RootLayout({
             <PWAHandler />
             <OfflineIndicator />
             <Toaster />
-            <Analytics />
+            {process.env.VERCEL && <Analytics />}
           </ThemeProvider>
         </QueryProvider>
       </body>
