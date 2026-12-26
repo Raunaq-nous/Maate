@@ -3,6 +3,7 @@
 # MAATE on one computer, for a phone
 #
 #   ./maate.sh start                    a free, temporary https address
+#   ./maate.sh start --tailscale        a free address that stays the same (asks you to sign in once)
 #   ./maate.sh start maate.example.com  your own domain, on a server with ports 80 and 443 open
 #   ./maate.sh start --voice            also the own voice (needs 8 GB of memory)
 #   ./maate.sh stop                     stops it, keeps all records
@@ -58,16 +59,41 @@ tunnel_address() {
   fail "No address came back. Check your internet connection, then look at: ./maate.sh logs tunnel"
 }
 
+ts() { dc --profile tailscale exec -T tailscale tailscale "$@"; }
+
+tailscale_address() {
+  local a i
+  dc --profile tailscale up -d --no-deps tailscale
+  for i in $(seq 30); do ts version >/dev/null 2>&1 && [ -n "$(ts status --json --peers=false 2>/dev/null)" ] && break; sleep 1; done
+  say "Connecting to Tailscale. If a link appears below, open it, sign in and approve. This goes on by itself after that."
+  ts up --hostname=maate --accept-dns=false || fail "Tailscale did not sign in. Run the same command again for a new link."
+  # Also asks once, with a link, to switch Funnel on for the account
+  # It can end without an error and without opening anything, so look at what is open
+  if ! ts funnel --bg --yes http://door:80 || ! ts funnel status --json | grep -q AllowFunnel; then
+    fail "Tailscale did not open the address yet. Open the link above, allow HTTPS and Funnel for your account, and run the same command again."
+  fi
+  a=$(ts status --json --peers=false | sed -n 's/^ *"DNSName": "\(.*\)\.",*$/\1/p' | head -1)
+  [ -n "$a" ] || fail "Tailscale gave no address. Look at: ./maate.sh logs tailscale"
+  address="https://$a"
+}
+
 start() {
-  local domain='' voice='' a address
+  local domain='' voice='' way='' a address
   for a in "$@"; do
     case "$a" in
       --voice) voice=1 ;;
+      --tailscale) way=tailscale ;;
+      --temporary) way=tunnel ;;
       -*) fail "I do not know $a" ;;
       *) domain="${a#https://}"; domain="${domain%/}" ;;
     esac
   done
   prepare
+  # A plain start keeps the address that was chosen before
+  [ -n "$way" ] || way=$(get ACCESS)
+  [ "$way" != domain ] || [ -n "$domain" ] || domain=$(get SITE)
+  [ -z "$domain" ] || way=domain
+  put ACCESS "${way:-tunnel}"
   local profiles=()
   [ -z "$voice" ] || profiles+=(--profile voice)
   put VOICE_SERVICE_URL "${voice:+http://voice:8000}"
@@ -77,7 +103,13 @@ start() {
   dc ${profiles[@]+"${profiles[@]}"} build
   push_keys
 
-  if [ -n "$domain" ]; then
+  put CLIENT_IP_HEADERS ''
+  [ "$way" = tailscale ] || dc --profile tailscale rm -sf tailscale >/dev/null 2>&1 || true
+  if [ "$way" = tailscale ]; then
+    put SITE :80; put HTTP_PORT 127.0.0.1:8088; put HTTPS_PORT 127.0.0.1:8443; put CLIENT_IP_HEADERS X-Forwarded-For
+    dc --profile tunnel rm -sf tunnel >/dev/null 2>&1 || true
+    tailscale_address
+  elif [ -n "$domain" ]; then
     put SITE "$domain"; put HTTP_PORT 80; put HTTPS_PORT 443
     dc --profile tunnel rm -sf tunnel >/dev/null 2>&1 || true
     address="https://$domain"
@@ -98,7 +130,14 @@ start() {
   say "    $address/get-app"
   [ -n "$(get GOOGLE_VISION_API_KEY)" ] || echo "    Handwriting: not read well yet. Put GOOGLE_VISION_API_KEY=... in $ENV and start again."
   [ -n "$(get GROQ_API_KEY)" ] || echo "    Free questions to the AI: off. Put GROQ_API_KEY=... in $ENV and start again."
-  [ -n "$domain" ] || echo "    This address works while this computer is awake. It changes when the tunnel restarts."
+  if [ "$way" = tailscale ]; then
+    echo "    This address stays the same, also after a restart. It works while this computer is awake."
+    if ts status --json --peers=false 2>/dev/null | grep -q '"KeyExpiry"'; then
+      echo "    One more thing, or it stops in a few months: open https://login.tailscale.com/admin/machines,"
+      echo "    find maate, tap the three dots and choose Disable key expiry."
+    fi
+  fi
+  [ -n "$domain" ] || [ "$way" = tailscale ] || echo "    This address works while this computer is awake. It changes when the tunnel restarts."
 }
 
 backup() {
@@ -115,8 +154,8 @@ backup() {
 
 case "${1:-}" in
   start) shift; start "$@" ;;
-  stop) [ -f "$ENV" ] || fail "Maate was never started here."; dc --profile tunnel --profile voice down ;;
-  logs) shift; dc --profile tunnel --profile voice logs --tail 200 -f "$@" ;;
+  stop) [ -f "$ENV" ] || fail "Maate was never started here."; dc --profile tunnel --profile tailscale --profile voice down ;;
+  logs) shift; dc --profile tunnel --profile tailscale --profile voice logs --tail 200 -f "$@" ;;
   backup) backup ;;
-  *) sed -n '5,10p' "$0" | sed 's/^# *//' ;;
+  *) sed -n '5,11p' "$0" | sed 's/^# *//' ;;
 esac

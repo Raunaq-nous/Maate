@@ -4,10 +4,11 @@
 #   the rest      the website
 {
 	servers {
-		# Behind the tunnel the phone's own address is in this header.
+		# Behind the tunnel the phone's own address is in the first header.
+		# Tailscale does not know that header and would let anyone fill it in, so there only the second counts.
 		# It is believed only from inside this computer's Docker network.
 		trusted_proxies static private_ranges
-		client_ip_headers CF-Connecting-IP X-Forwarded-For
+		client_ip_headers {$CLIENT_IP_HEADERS:CF-Connecting-IP X-Forwarded-For}
 	}
 }
 
