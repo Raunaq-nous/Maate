@@ -200,7 +200,7 @@ export default function TimelinePage() {
           )}
         </div>
         {trends.length > 0 && (
-          <Section title="Is it getting better?" aside="The last year">
+          <Section title="Is it getting better?" aside="First to newest">
             <div className="rows">
               {trends.map((t) => (
                 <div key={t.parameter} className="py-5">

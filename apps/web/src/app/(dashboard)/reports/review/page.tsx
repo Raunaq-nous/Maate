@@ -14,6 +14,7 @@ import apiClient from '@/lib/api';
 import { BOXES, boxOf } from '@/lib/boxes';
 import { mealFrom, timesFrom } from '@/lib/timing';
 import { cn } from '@/lib/utils';
+import { format } from 'date-fns';
 import { Plus, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -34,7 +35,12 @@ interface Row {
 const FREQUENCY = ['', 'ONCE_DAILY', 'TWICE_DAILY', 'THRICE_DAILY', 'FOUR_TIMES'];
 const SURE = 0.8;
 
-const row = (m: any, i: number): Row => {
+/** After this, a prescription may well have changed. */
+const OLD_DAYS = 90;
+const isOld = (doc: any) =>
+  !!doc?.documentDate && Date.now() - +new Date(doc.documentDate) > OLD_DAYS * 86_400_000;
+
+const row = (m: any, i: number, old = false): Row => {
   const timing = [m.frequency || m.timing, m.instructions].filter(Boolean).join(', ');
   const confidence = typeof m.confidence === 'number' ? m.confidence : null;
   return {
@@ -46,7 +52,7 @@ const row = (m: any, i: number): Row => {
     times: timesFrom(timing),
     meal: mealFrom(timing),
     confidence,
-    checked: confidence === null || confidence >= SURE,
+    checked: !old && (confidence === null || confidence >= SURE),
   };
 };
 
@@ -90,7 +96,7 @@ export default function OCRReviewPage() {
     setDocId(id);
     if (!id) {
       setDoc({ title: 'Lab_Report_May_2026.pdf' });
-      setRows(EXAMPLE.map(row));
+      setRows(EXAMPLE.map((m, i) => row(m, i)));
       setLoading(false);
       return;
     }
@@ -101,7 +107,11 @@ export default function OCRReviewPage() {
       if (d.status === 'fulfilled') {
         const found = d.value.data?.data;
         setDoc(found);
-        setRows((found?.ocrResult?.structuredData?.medications ?? []).map(row));
+        setRows(
+          (found?.ocrResult?.structuredData?.medications ?? []).map((m: any, i: number) =>
+            row(m, i, isOld(found)),
+          ),
+        );
       }
       if (r.status === 'fulfilled')
         setHave(
@@ -112,6 +122,7 @@ export default function OCRReviewPage() {
   }, []);
 
   const example = !docId;
+  const old = isOld(doc);
   const update = (id: string, updates: Partial<Row>) =>
     setRows((prev) => prev.map((m) => (m.id === id ? { ...m, ...updates } : m)));
   const unsure = rows.filter((r) => !r.checked).length;
@@ -123,7 +134,9 @@ export default function OCRReviewPage() {
       toast({
         title: 'Not yet',
         description: unsure
-          ? 'Look at the ones marked in yellow first.'
+          ? old
+            ? 'Say for each one if you still take it, or remove it.'
+            : 'Look at the ones marked in yellow first.'
           : 'Every medicine needs a name and a time.',
         variant: 'destructive',
       });
@@ -167,9 +180,11 @@ export default function OCRReviewPage() {
       title={
         loading
           ? 'Reading…'
-          : unsure
-            ? `I am not sure about ${unsure === 1 ? 'one of these' : `${unsure} of these`}`
-            : 'Is this right?'
+          : old && rows.length
+            ? 'Do you still take these?'
+            : unsure
+              ? `I am not sure about ${unsure === 1 ? 'one of these' : `${unsure} of these`}`
+              : 'Is this right?'
       }
       lede="Verify the medicines extracted from your report. Nothing goes into a box before you say so."
       back={back}
@@ -181,6 +196,13 @@ export default function OCRReviewPage() {
             Papers
           </Link>{' '}
           to check a real one.
+        </p>
+      )}
+      {old && !loading && rows.length > 0 && (
+        <p className="sticky-note mt-8 max-w-[44em]">
+          This paper is from {format(new Date(doc.documentDate), 'd MMMM yyyy')}. Doctors change
+          medicines, and an old list can be dangerous to follow. Remove everything you no longer
+          take. Not sure? Ask the doctor first.
         </p>
       )}
       {loading ? (
@@ -316,6 +338,7 @@ export default function OCRReviewPage() {
                         )}
                         {r.confidence !== null && `${Math.round(r.confidence * 100)}% Confidence. `}
                         {!r.checked &&
+                          !old &&
                           'AI was unsure about this extraction. Please verify dosages carefully. '}
                         {have.includes(r.name.trim().toLowerCase()) && (
                           <strong className="font-medium text-bad">
@@ -327,7 +350,7 @@ export default function OCRReviewPage() {
                       <span className="flex gap-1.5">
                         {!r.checked && (
                           <Button size="sm" onClick={() => update(r.id, { checked: true })}>
-                            It is right now
+                            {old ? 'I still take this' : 'It is right now'}
                           </Button>
                         )}
                         <button

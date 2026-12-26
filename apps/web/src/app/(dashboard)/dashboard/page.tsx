@@ -376,10 +376,13 @@ export default function DashboardHome() {
                 >
                   <div className="flex-1">
                     <p className="h3">
-                      {t.parameter} is {t.value} {t.unit}
+                      {t.parameter} {t.measuredOn ? 'was' : 'is'} {t.value} {t.unit}
                     </p>
                     <p className="small mt-1">
-                      {t.trendDirection === 'STABLE'
+                      {t.measuredOn && `On ${format(new Date(t.measuredOn), 'd MMMM yyyy')}. `}
+                      {(t.sparkline ?? []).length < 2
+                        ? 'The first one I have'
+                        : t.trendDirection === 'STABLE'
                         ? 'The same as last time'
                         : `${t.trendDirection === 'UP' ? 'Up' : 'Down'} ${String(t.trend).replace(/^[+-]/, '')} since last time`}
                       {t.referenceRange ? `. Usual range ${t.referenceRange}` : ''}

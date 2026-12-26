@@ -17,6 +17,7 @@ describe('DocumentProcessor (BullMQ OCR & AI Summarization Pipeline)', () => {
 
   beforeEach(async () => {
     prisma = {
+      timelineEvent: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       fileUpload: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },

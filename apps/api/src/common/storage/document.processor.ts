@@ -124,7 +124,7 @@ export class DocumentProcessor {
       const response = await firstValueFrom(
         this.http.post<any>(`${this.ocrServiceUrl}/api/v1/ocr/upload`, form, {
           headers: form.getHeaders(),
-          // A scanned PDF of 20 pages takes a while
+          // Twenty scanned pages take a while
           timeout: 180000,
         }),
       );
@@ -170,6 +170,17 @@ export class DocumentProcessor {
           ocrStatus: 'COMPLETED',
           ...(detectedType && { documentType: detectedType }),
           ...(paperDate && { documentDate: new Date(paperDate) }),
+        },
+      });
+
+      // The history goes by the day on the paper, not the day of the upload
+      const kind = (detectedType || data.documentType || 'OTHER').replace(/_/g, ' ').toLowerCase();
+      await this.prisma.timelineEvent.updateMany({
+        where: { refResourceType: 'Document', refResourceId: data.documentId },
+        data: {
+          title: kind === 'other' ? 'Medical paper' : kind[0]!.toUpperCase() + kind.slice(1),
+          description: data.fileName,
+          ...(paperDate && { occurredAt: new Date(paperDate) }),
         },
       });
 
@@ -290,6 +301,8 @@ export class DocumentProcessor {
       });
 
       const normalizedDocType = (data.documentType || 'LAB_REPORT').toLowerCase();
+      // Earlier values stay out: a summary must be about this paper, and long files must fit
+      const { history, ...current } = (ocr.structuredData ?? {}) as Record<string, unknown>;
 
       this.logger.debug(
         `Calling AI Service at ${this.aiServiceUrl}/api/v1/ai/summarize (docType=${normalizedDocType})`,
@@ -301,7 +314,7 @@ export class DocumentProcessor {
           {
             document_id: data.documentId,
             document_type: normalizedDocType,
-            structured_data: ocr.structuredData,
+            structured_data: current,
             raw_text: ocr.rawText,
           },
           { timeout: 30000 },
@@ -375,12 +388,16 @@ export class DocumentProcessor {
           });
 
           await this.notificationService.sendPushNotification(doc.userId, {
-            title: isCritical
+            title: summaryData.is_mock
+              ? 'Paper Read'
+              : isCritical
               ? 'Health Report: Attention Needed'
               : hasRiskFlags
               ? 'Health Report Analyzed with Alerts'
               : 'Medical Report Analyzed',
-            body: hasRiskFlags
+            body: summaryData.is_mock
+              ? `I have read "${doc.title || data.fileName || 'your paper'}". Please check the values against the paper.`
+              : hasRiskFlags
               ? `AI analysis of "${doc.title || data.fileName || 'your report'}" identified ${summaryData.risk_flags.length} health flag(s) to review.`
               : `AI summary and key health metrics are ready for "${doc.title || data.fileName || 'your report'}".`,
             type: hasRiskFlags ? 'ALERT' : 'INFO',

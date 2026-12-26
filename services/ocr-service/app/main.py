@@ -8,12 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
 import os
+import re
 
 from app.pipeline.preprocessor import ImagePreprocessor
 from app.pipeline.ocr_engine import OCREngine, mean_confidence
 from app.pipeline.ner_extractor import MedicalNERExtractor
 from app.pipeline.paper_date import paper_date
 from app.pipeline.postprocessor import PostProcessor
+from app.pipeline.result_table import newest_first
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -42,25 +44,52 @@ app.add_middleware(
 )
 
 
+# Some hospitals print the password of the online copy on every page. It has no business in a record.
+SECRET = re.compile(r"\bpassword\b[^:\n]*:\s*\S+", re.I)
+# Print scores 0.85 and more, handwriting about 0.6
+UNCLEAR = 0.75
+
+
 def read_document(
     content: bytes, content_type: str | None, document_type: str, allow_cloud: bool = False
 ) -> dict:
     """File → pages → lines → lab results and medicines."""
     engine = OCREngine(allow_cloud)
     lines: list[tuple[str, float]] = []
+    # Lines from a table with dates are left out here: read as plain text, an old value looks new
+    loose: list[tuple[str, float]] = []
+    results: list[dict] = []
     needed_ocr = False
-    for page in ImagePreprocessor().pages(content, content_type):
-        if isinstance(page, str):
-            lines += [(text, 1.0) for text in page.splitlines() if text.strip()]
-        else:
+    unclear: list[int] = []
+    for number, page in enumerate(ImagePreprocessor().pages(content, content_type), 1):
+        found = [
+            (SECRET.sub("", text), 1.0) for text in page.text.splitlines() if text.strip()
+        ]
+        if page.image:
             needed_ocr = True
-            lines += engine.extract(page)
+            seen = engine.extract(page.image)
+            if mean_confidence(seen) < UNCLEAR:
+                unclear.append(number)
+            # The scan holds the printed footer too
+            found = seen or found
+        lines += found
+        if page.results is None:
+            loose += found
+        else:
+            results += page.results
     if not lines:
         raise HTTPException(422, "Could not find readable text in this document")
 
-    entities = MedicalNERExtractor().extract(lines)
+    entities = MedicalNERExtractor().extract(loose)
     structured = PostProcessor().structure(entities, document_type)
+    if results:
+        newest, earlier = newest_first(results)
+        structured["tests"] = [PostProcessor().lab_result(r) for r in newest] + structured["tests"]
+        structured["history"] = [PostProcessor().lab_result(r) for r in earlier]
+        structured["metadata"]["count"] += len(newest)
+        structured["metadata"]["detected_type"] = "lab_report"
     structured["metadata"]["document_date"] = paper_date(lines)
+    structured["metadata"]["unclear_pages"] = unclear
     return {
         "raw_text": "\n".join(text for text, _ in lines),
         "structured_data": structured,

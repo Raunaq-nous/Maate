@@ -218,8 +218,19 @@ export default function ReportSummaryPage() {
   const confidence = doc.ocrResult?.confidenceScore;
   const date = new Date(doc.documentDate || doc.createdAt);
   const reading = !['COMPLETED', 'FAILED'].includes(doc.ocrStatus) && !tests.length && !meds.length;
+  const unclear: number[] = list(doc.ocrResult?.structuredData?.metadata?.unclear_pages);
   const withheld = doc.aiSummaryStatus === 'WITHHELD';
-  const text = summary?.laypersonSummary || summary?.summaryText;
+  // Without an AI key the service answers with a placeholder. Say what the paper itself says instead.
+  const text = summary?.isMock ? null : summary?.laypersonSummary || summary?.summaryText;
+  const off = tests.filter((t) => ['HIGH', 'LOW'].includes(String(t.status).toUpperCase()));
+  const plain = !tests.length
+    ? null
+    : off.length
+      ? `${off.length} of ${tests.length} values are outside the range on the paper: ${off
+          .slice(0, 6)
+          .map((t) => `${testName(t)} ${String(t.status).toLowerCase()}`)
+          .join(', ')}${off.length > 6 ? ' and more' : ''}.`
+      : `I read ${tests.length} ${tests.length === 1 ? 'value' : 'values'} here. None is marked outside the range on the paper.`;
 
   return (
     <Page
@@ -282,11 +293,6 @@ export default function ReportSummaryPage() {
               <p className="max-w-[24em] text-[clamp(24px,2.5vw,36px)] leading-[1.18] tracking-[-0.05em]">
                 {text}
               </p>
-              {summary.isMock && (
-                <p className="tag ask mt-4">
-                  Test summary. The reading service is not connected yet
-                </p>
-              )}
               <div className="mt-9 grid gap-x-12 gap-y-8 sm:grid-cols-2">
                 {[
                   ['Key Observations', list(summary.keyFindings).map(finding)],
@@ -318,11 +324,12 @@ export default function ReportSummaryPage() {
                   ? 'I could not read this one. A flatter, brighter photo usually helps.'
                   : reading
                     ? 'Still reading. This takes about a minute.'
-                    : 'There is no summary for this paper yet.'}
+                    : plain ||
+                      'There is no summary for this paper yet.'}
               </p>
             )
           )}
-          {!text && !withheld && (
+          {!text && !withheld && (reading || !plain) && (
             <div className="mt-6">
               {doc.ocrStatus === 'FAILED' ? (
                 <Button asChild>
@@ -366,7 +373,21 @@ export default function ReportSummaryPage() {
             </Section>
           )}
 
-          {doc.documentType === 'PRESCRIPTION' && doc.ocrStatus === 'COMPLETED' && !meds.length && (
+          {unclear.length > 0 && (
+            <Section
+              title={`I could not read ${unclear.length === 1 ? `page ${unclear[0]}` : `pages ${unclear.join(', ')}`} well`}
+            >
+              <p className="max-w-[34em]">
+                It is probably handwriting. The page is saved, but I do not know what it says. If
+                there are medicines on it that you take now, add them yourself.
+              </p>
+              <Button asChild className="no-print mt-6">
+                <Link href={`/reports/review?doc=${id}`}>Add them by hand</Link>
+              </Button>
+            </Section>
+          )}
+
+          {!unclear.length && doc.documentType === 'PRESCRIPTION' && doc.ocrStatus === 'COMPLETED' && !meds.length && (
             <Section title="I could not read the medicines">
               <p className="max-w-[34em]">
                 This often happens with handwriting. The photo is saved. Copy the medicines from the
@@ -464,6 +485,7 @@ function Marker({ test: t }: { test: any }) {
     .match(/\d+(?:\.\d+)?/g)
     ?.map(Number);
   const value = parseFloat(t.value);
+  const day = t.date ? format(new Date(t.date), 'd MMM yyyy') : '';
   // The bar has the usual range in its middle half
   const at =
     nums?.length === 2 && nums[1]! > nums[0]! && Number.isFinite(value)
@@ -486,6 +508,7 @@ function Marker({ test: t }: { test: any }) {
         >
           {t.value} <span className="text-[18px] tracking-normal text-soft">{t.unit}</span>
         </p>
+        {day && <p className="small mt-1">{day}</p>}
         {t.note && <p className="small mt-1">{t.note}</p>}
       </div>
       <div>

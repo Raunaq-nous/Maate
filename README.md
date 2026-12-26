@@ -89,6 +89,8 @@ You need a computer or server with Docker and 8 GB of memory. It keeps the recor
 ./maate.sh start maate.example.com   # or your own domain, on a server with ports 80 and 443 open
 ```
 
+On a Mac or Windows computer, first give Docker Desktop 8 GB of memory (Settings, Resources) and keep the computer awake: on a Mac, leave `caffeinate -s` running in a second Terminal window, with the charger in. While it sleeps, the phone cannot reach Maate and no reminders go out.
+
 It prints an address that ends in `/get-app`. Open that on the phone: Android downloads the app there, an iPhone adds Maate to the home screen. `./maate.sh backup` saves all records and papers in one file. On Windows, run it in Git Bash or WSL.
 
 - The free address comes from a Cloudflare quick tunnel. It works while the computer is awake and changes when the tunnel restarts; in the app, hold the icon and tap "Change address". Cloudflare handles the traffic in readable form on its way through. For real patients, use your own domain on your own server.

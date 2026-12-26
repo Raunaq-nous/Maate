@@ -2,6 +2,13 @@
 import re
 from typing import Any
 
+# Hospitals name one test in several ways. One name, so its values form one line over the years.
+SAME_TEST = [
+    (r"glyc(?:osyl)?ated ha?emoglobin(?: \(hba1c\))?", "HbA1c"),
+    (r"glucose,? \(?fasting\)?", "Fasting Glucose"),
+    (r"serum creatinine", "Creatinine"),
+]
+
 # Lookup table for common OCR misreadings of medical units (e.g. '/' misread as 'i', 'l', '|', '1')
 COMMON_UNIT_MAP: dict[str, str] = {
     # mg/dL
@@ -13,6 +20,8 @@ COMMON_UNIT_MAP: dict[str, str] = {
     "gidl": "g/dL",
     "gldl": "g/dL",
     "g/dl": "g/dL",
+    "gm/dl": "g/dL",
+    "percentage": "%",
     "g/dl.": "g/dL",
     # mcg/dL & ug/dL
     "mcgidl": "mcg/dL",
@@ -89,7 +98,7 @@ class PostProcessor:
         Convert raw entities into structured document data.
         Both lists are always filled: people photograph a prescription and call it a report.
         """
-        tests = [self._lab_result(e["metadata"]) for e in entities if e["label"] == "LAB_RESULT"]
+        tests = [self.lab_result(e["metadata"]) for e in entities if e["label"] == "LAB_RESULT"]
         medications = [e["metadata"] for e in entities if e["label"] == "MEDICATION"]
         return {
             "tests": tests,
@@ -111,11 +120,14 @@ class PostProcessor:
             return "prescription"
         return document_type
 
-    def _lab_result(self, metadata: dict[str, Any]) -> dict[str, Any]:
+    def lab_result(self, metadata: dict[str, Any]) -> dict[str, Any]:
         item = dict(metadata)
         if item.get("unit"):
             item["unit"] = self.normalize_unit(item["unit"])
-        status = self.status_of(str(item.get("value", "")), item.get("reference_range") or "")
+        for pattern, name in SAME_TEST:
+            if re.fullmatch(pattern, item.get("parameter", ""), re.I):
+                item["parameter"] = name
+        status = item.get("status") or self.status_of(str(item.get("value", "")), item.get("reference_range") or "")
         if status:
             item["status"] = status
         return item

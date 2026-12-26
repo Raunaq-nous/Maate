@@ -137,12 +137,13 @@ export class AnalyticsService {
     });
     const best = new Map<string, LabReading & { confidence: number }>();
     for (const paper of papers) {
-      const at = paper.documentDate ?? paper.createdAt;
-      if (at > end || (start && at < start)) continue;
-      // documentDate is a plain day stored at UTC midnight
-      const date = at.toISOString().slice(0, 10);
-      const tests = (paper.ocrResult?.structuredData as { tests?: any[] } | null)?.tests;
-      for (const t of Array.isArray(tests) ? tests : []) {
+      const read = paper.ocrResult?.structuredData as { tests?: any[]; history?: any[] } | null;
+      // Some hospitals print earlier values beside the new one, each under its own day
+      for (const t of [read?.tests, read?.history].flatMap((x) => (Array.isArray(x) ? x : []))) {
+        const at = t.date ? new Date(t.date) : (paper.documentDate ?? paper.createdAt);
+        if (Number.isNaN(at.getTime()) || at > end || (start && at < start)) continue;
+        // documentDate is a plain day stored at UTC midnight
+        const date = at.toISOString().slice(0, 10);
         const name = String(t.parameter || t.test_name || t.name || '').trim();
         const value = Number(t.value);
         // A value the reader itself doubts must not bend a trend
@@ -372,6 +373,8 @@ export class AnalyticsService {
       const diff = previous ? +(latest.value - previous.value).toFixed(1) : 0;
       trends.push({
         parameter: name,
+        // An old report must not look like today's value
+        measuredOn: latest.date,
         value: String(latest.value),
         unit: latest.unit,
         referenceRange: latest.referenceRange,
