@@ -3,7 +3,7 @@
 // Offline resilience & background sync
 // ============================================
 
-const CACHE_NAME = 'maate-cache-v3';
+const CACHE_NAME = 'maate-cache-v4';
 const OFFLINE_URL = '/offline.html';
 
 const ASSETS_TO_CACHE = [
@@ -40,9 +40,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return caches.match(OFFLINE_URL);
-      })
+      fetch(event.request)
+        .then((response) =>
+          // The tunnel answers like this when the computer behind it is asleep or off
+          [502, 503, 504, 530].includes(response.status) ? caches.match(OFFLINE_URL) : response
+        )
+        .catch(() => caches.match(OFFLINE_URL))
     );
     return;
   }

@@ -89,7 +89,7 @@ You need a computer or server with Docker and 8 GB of memory. It keeps the recor
 ./maate.sh start maate.example.com   # or your own domain, on a server with ports 80 and 443 open
 ```
 
-On a Mac or Windows computer, first give Docker Desktop 8 GB of memory (Settings, Resources) and keep the computer awake: on a Mac, leave `caffeinate -s` running in a second Terminal window, with the charger in. While it sleeps, the phone cannot reach Maate and no reminders go out.
+On a Mac or Windows computer, first give Docker Desktop 8 GB of memory (Settings, Resources) and keep the computer awake: on a Mac, leave `caffeinate -s` running in a second Terminal window, with the charger in. While it sleeps, the phone cannot reach Maate and no reminders go out. After a restart of Docker or the computer, run `./maate.sh start` again: the free address is a new one, and the phone needs it once through `/get-app`.
 
 It prints an address that ends in `/get-app`. Open that on the phone: Android downloads the app there, an iPhone adds Maate to the home screen. `./maate.sh backup` saves all records and papers in one file. On Windows, run it in Git Bash or WSL.
 

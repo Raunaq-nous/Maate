@@ -10,12 +10,25 @@
       h1 { font-weight: 400; font-size: clamp(40px, 7vw, 84px); letter-spacing: -0.06em; line-height: 1; margin: 0 0 18px; }
       p { max-width: 30em; margin: 0 0 28px; }
       button { font: inherit; border: 0; border-radius: 30px; padding: 14px 28px; background: #a8361a; color: #fff6ea; justify-self: start; cursor: pointer; }
+      #move { margin: 28px 0 0; }
+      a { color: inherit; }
       @media (prefers-color-scheme: dark) { body { background: #2e1612; color: #ffead8; } button { background: #ffa070; color: #30120a; } }
     </style>
   </head>
   <body>
-    <h1>You are offline</h1>
-    <p>Your boxes and papers are safe. They come back as soon as the connection does.</p>
+    <h1 id="title">You are offline</h1>
+    <p id="why">Your boxes and papers are safe. They come back as soon as the connection does.</p>
     <button onclick="location.reload()">Try again</button>
+    <p id="move" hidden>Did you get a new address? <a href="maate://open">Change the address</a></p>
+    <script>
+      // The phone has internet, so it is Maate's computer that does not answer
+      if (navigator.onLine) {
+        document.title = 'No answer | Maate';
+        document.getElementById('title').textContent = 'Maate does not answer';
+        document.getElementById('why').textContent =
+          'This phone has internet, but the computer that runs Maate cannot be reached. It may be asleep or switched off, or its address has changed. Your boxes and papers are safe on it.';
+        document.getElementById('move').hidden = !/Android/.test(navigator.userAgent);
+      }
+    </script>
   </body>
 </html>
