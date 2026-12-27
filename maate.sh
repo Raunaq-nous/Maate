@@ -6,6 +6,7 @@
 #   ./maate.sh start --tailscale        a free address that stays the same (asks you to sign in once)
 #   ./maate.sh start maate.example.com  your own domain, on a server with ports 80 and 443 open
 #   ./maate.sh start --voice            also the own voice (needs 8 GB of memory)
+#   ./maate.sh check                    says what is wrong when the phone gets no answer
 #   ./maate.sh stop                     stops it, keeps all records
 #   ./maate.sh logs [api|web|ocr|ai]    what it is doing
 #   ./maate.sh backup                   records and papers in one file
@@ -49,10 +50,13 @@ push_keys() {
   put VAPID_PRIVATE_KEY "${keys#* }"
 }
 
+# The newest one: after a restart the tunnel has another address
+tunnel_seen() { dc --profile tunnel logs --no-color --no-log-prefix tunnel 2>/dev/null | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | grep -v '//api\.' | tail -1 || true; }
+
 tunnel_address() {
   local a i
   for i in $(seq 60); do
-    a=$(dc --profile tunnel logs --no-color --no-log-prefix tunnel 2>/dev/null | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | grep -v '//api\.' | tail -1 || true)
+    a=$(tunnel_seen)
     [ -n "$a" ] && { echo "$a"; return; }
     sleep 1
   done
@@ -65,8 +69,9 @@ tailscale_address() {
   local a i
   dc --profile tailscale up -d --no-deps tailscale
   for i in $(seq 30); do ts version >/dev/null 2>&1 && [ -n "$(ts status --json --peers=false 2>/dev/null)" ] && break; sleep 1; done
-  say "Connecting to Tailscale. If a link appears below, open it, sign in and approve. This goes on by itself after that."
-  ts up --hostname=maate --accept-dns=false || fail "Tailscale did not sign in. Run the same command again for a new link."
+  say "Connecting to Tailscale. If a link appears below, open it, sign in and approve. This waits 10 minutes for you.
+You do not need Tailscale. To go on without it, press Ctrl+C and run: ./maate.sh start --temporary"
+  ts up --hostname=maate --accept-dns=false --timeout=10m || fail "Tailscale did not sign in. Run the same command again for a new link, or go on without it: ./maate.sh start --temporary"
   # Also asks once, with a link, to switch Funnel on for the account
   # It can end without an error and without opening anything, so look at what is open
   if ! ts funnel --bg --yes http://door:80 || ! ts funnel status --json | grep -q AllowFunnel; then
@@ -93,11 +98,10 @@ start() {
   [ -n "$way" ] || way=$(get ACCESS)
   [ "$way" != domain ] || [ -n "$domain" ] || domain=$(get SITE)
   [ -z "$domain" ] || way=domain
-  put ACCESS "${way:-tunnel}"
   local profiles=()
   [ -z "$voice" ] || profiles+=(--profile voice)
   put VOICE_SERVICE_URL "${voice:+http://voice:8000}"
-  put ADDRESS https://not-yet.invalid
+  [ -n "$(get ADDRESS)" ] || put ADDRESS https://not-yet.invalid
 
   say "Building Maate. The first time takes 10 to 30 minutes."
   dc ${profiles[@]+"${profiles[@]}"} build
@@ -106,9 +110,11 @@ start() {
   put CLIENT_IP_HEADERS ''
   [ "$way" = tailscale ] || dc --profile tailscale rm -sf tailscale >/dev/null 2>&1 || true
   if [ "$way" = tailscale ]; then
-    put SITE :80; put HTTP_PORT 127.0.0.1:8088; put HTTPS_PORT 127.0.0.1:8443; put CLIENT_IP_HEADERS X-Forwarded-For
-    dc --profile tunnel rm -sf tunnel >/dev/null 2>&1 || true
+    put SITE :80; put HTTP_PORT 127.0.0.1:8088; put HTTPS_PORT 127.0.0.1:8443
+    # The old address goes only when the new one is there. Until then the phone keeps working.
     tailscale_address
+    put CLIENT_IP_HEADERS X-Forwarded-For
+    dc --profile tunnel rm -sf tunnel >/dev/null 2>&1 || true
   elif [ -n "$domain" ]; then
     put SITE "$domain"; put HTTP_PORT 80; put HTTPS_PORT 443
     dc --profile tunnel rm -sf tunnel >/dev/null 2>&1 || true
@@ -120,6 +126,8 @@ start() {
     address=$(tunnel_address)
   fi
   put ADDRESS "$address"
+  # Remembered only now: a sign-in that was given up must not come back at the next start
+  put ACCESS "${way:-tunnel}"
   dc ${profiles[@]+"${profiles[@]}"} up -d --wait --wait-timeout 300 api
   dc ${profiles[@]+"${profiles[@]}"} up -d
 
@@ -140,6 +148,33 @@ start() {
   [ -n "$domain" ] || [ "$way" = tailscale ] || echo "    This address works while this computer is awake. It changes when the tunnel restarts."
 }
 
+check() {
+  [ -f "$ENV" ] || fail "Maate was never started in this folder. Run: ./maate.sh start"
+  local up s down='' address now
+  up=$(dc --profile tunnel --profile tailscale ps --status running --services 2>/dev/null || true)
+  for s in door web api ocr ai files postgres redis; do
+    printf '%s\n' "$up" | grep -qx "$s" || down="$down $s"
+  done
+  [ -z "$down" ] || fail "Not running:$down. Run: ./maate.sh start"
+  if [ "$(get ACCESS)" != domain ]; then
+    curl -sfo /dev/null -m 10 http://127.0.0.1:8088/api/v1/health || fail "Maate runs but does not answer on this computer. Look at: ./maate.sh logs api"
+  fi
+  say "On this computer: Maate works."
+  address=$(get ADDRESS)
+  case "$(get ACCESS)" in
+    tailscale) printf '%s\n' "$up" | grep -qx tailscale || fail "The connection to the outside is not running. Run: ./maate.sh start" ;;
+    domain) ;;
+    *)
+      printf '%s\n' "$up" | grep -qx tunnel || fail "The connection to the outside is not running, so the phone finds nothing. Run: ./maate.sh start"
+      now=$(tunnel_seen)
+      [ -z "$now" ] || [ "$now" = "$address" ] || fail "The address has changed since the last start, and the phone still has the old one. Run ./maate.sh start and open the new address on the phone."
+      ;;
+  esac
+  curl -sfo /dev/null -m 15 "$address/api/v1/health" || fail "From outside: no answer at $address. Check the internet connection of this computer, then run: ./maate.sh start"
+  say "From outside: Maate answers. If the phone still says offline, it has an old address. Open this in Chrome on the phone and tap Open Maate:"
+  say "    $address/get-app"
+}
+
 backup() {
   local out
   umask 077
@@ -156,6 +191,7 @@ case "${1:-}" in
   start) shift; start "$@" ;;
   stop) [ -f "$ENV" ] || fail "Maate was never started here."; dc --profile tunnel --profile tailscale --profile voice down ;;
   logs) shift; dc --profile tunnel --profile tailscale --profile voice logs --tail 200 -f "$@" ;;
+  check) check ;;
   backup) backup ;;
-  *) sed -n '5,11p' "$0" | sed 's/^# *//' ;;
+  *) sed -n '5,12p' "$0" | sed 's/^# *//' ;;
 esac
